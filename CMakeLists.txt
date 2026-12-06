@@ -25,6 +25,7 @@ add_library(apache_core
   src/render/display_layout.cpp src/render/display_layout.h
   src/render/stroke.h
   src/render/vector_hud.cpp src/render/vector_hud.h
+  src/configuration/save_directory.cpp src/configuration/save_directory.h
   src/frontend/multiplayer_chat.cpp src/frontend/multiplayer_chat.h
   src/multiplayer/peer_group.cpp src/multiplayer/peer_group.h
   src/multiplayer/connections.cpp src/multiplayer/connections.h
@@ -351,6 +352,9 @@ if(BUILD_TESTING)
   add_executable(graphics_tests tests/graphics.cpp)
   target_link_libraries(graphics_tests PRIVATE apache_core)
   add_test(NAME graphics_tests COMMAND graphics_tests)
+  add_executable(save_directory_tests tests/save_directory.cpp)
+  target_link_libraries(save_directory_tests PRIVATE apache_core)
+  add_test(NAME save_directory_tests COMMAND save_directory_tests)
   add_executable(transport_tests tests/transport.cpp)
   target_link_libraries(transport_tests PRIVATE apache_core)
   add_test(NAME transport_tests COMMAND transport_tests)
