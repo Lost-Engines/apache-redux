@@ -2,13 +2,18 @@
 #include <algorithm>
 #include <format>
 #include "resources/executable.h"
+#include "visual_detail.h"
 
 namespace apache::frontend {
+namespace {
+constexpr std::array<std::string_view, 3> terrain_labels{"Automatic", "Classic (1995)", "Enhanced (1998)"};
+}
 void preferences_menu::update() {
   interface.bounds("_preferences_visual_button", {19, 83, 310, 240});
   interface.bounds("_preferences_visual", {20, 84, 309, 239});
   interface.named("_preferences_fov_button").text = std::format("Field of view: {} deg", settings.graphics.field_of_view);
   interface.named("_preferences_lod_button").text = std::format("LOD distance: {}x", settings.graphics.lod_distance_multiplier);
+  interface.named("_preferences_terrain_button").text = std::format("Terrain rendering: {}", terrain_labels.at(static_cast<size_t>(settings.graphics.terrain)));
   auto const on{[this](std::string_view name, bool value){interface.named(name).on = value;}};
   interface.named("_preferences_visual_detail_bar").range = {0, 99, static_cast<int>(settings.detail * 10), 10};
   interface.named("_preferences_forces_slider_bar").range = {0, 99, static_cast<int>(settings.forces * 10), 5};
@@ -44,15 +49,8 @@ void preferences_menu::preview() {
   math::trigonometry const trig{data};
   math::pose camera{positions.at(static_cast<size_t>(zone - 1)), trig.transformation(zone == 2 ? 0x1c71c71cu : 0xe0000000u, 0, zone == 2 ? 0xff49f49fu : 0x00b60b61u)};
   render::landscape_options options;
-  auto const level{settings.detail};
-  options.distance = level < 7 ? 1 : (level - 6) * 2 + 1;
-  options.far_object_depth = level == 0 ? 0x200000 : 0x400000;
-  options.terrain_detail = level < 2 ? 0 : level < 5 ? 1 : level == 5 ? 2 : 3;
-  options.models.textures = level >= 3;
-  options.models.gouraud = level >= 6;
-  options.models.lod_distance_multiplier = settings.graphics.lod_distance_multiplier;
+  apply_visual_detail(options, settings.detail, settings.graphics);
   preview_frame.horizontal_fov = settings.graphics.field_of_view;
-  options.sky.cloud_flags = level == 0 ? 0 : level < 4 ? 2 : 10;
   options.lighting.heading = 0;
   options.lighting.pitch = 0xc0000000;
   world->draw(preview_frame, camera, options);
@@ -126,6 +124,17 @@ bool preferences_menu::activate(widget &object) {
     for(int value : {25, 50, 100, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200}) choices.emplace_back(std::format("{}x{}", value / 100.0, value == 100 ? " (original)" : value == 600 ? " (default)" : ""), value);
     interface.popup(std::move(choices), [this](int value){
       settings.set_lod_distance_multiplier(value / 100.0);
+      update();
+      preview();
+      settings.save();
+    });
+  } else if(action == "redux_terrain_rendering") {
+    std::vector<std::pair<std::string, int>> choices;
+    for(size_t i{0}; i != terrain_labels.size(); ++i) {
+      choices.emplace_back(terrain_labels[i], static_cast<int>(i));
+    }
+    interface.popup(std::move(choices), [this](int value){
+      settings.set_terrain_rendering(static_cast<configuration::terrain_rendering>(value));
       update();
       preview();
       settings.save();

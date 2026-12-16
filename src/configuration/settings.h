@@ -11,6 +11,7 @@ class settings {
   std::filesystem::path filename;
   std::optional<double> fov_override;
   std::optional<double> lod_override;
+  std::optional<terrain_rendering> terrain_override;
 public:
   preferences values;
   input::controller_settings controllers;
@@ -37,6 +38,7 @@ public:
   void set(std::string_view key, int value);
   void set_field_of_view(double value);
   void set_lod_distance_multiplier(double value);
-  void override_graphics(std::optional<double> fov, std::optional<double> lod);
+  void set_terrain_rendering(terrain_rendering value);
+  void override_graphics(std::optional<double> fov, std::optional<double> lod, std::optional<terrain_rendering> terrain = {});
 };
 } // namespace apache::configuration

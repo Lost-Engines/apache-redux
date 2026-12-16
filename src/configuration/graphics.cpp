@@ -1,4 +1,5 @@
 #include "graphics.h"
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <stdexcept>
@@ -36,5 +37,12 @@ double parse_lod_distance_multiplier(std::string_view text) {
     throw std::runtime_error{"LOD distance multiplier must be between 0.1 and 32"};
   }
   return result;
+}
+terrain_rendering parse_terrain_rendering(std::string_view const text) {
+  auto const found{std::ranges::find(terrain_names, text)};
+  if(found == terrain_names.end()) {
+    throw std::runtime_error{"Terrain rendering must be auto, classic or enhanced"};
+  }
+  return static_cast<terrain_rendering>(found - terrain_names.begin());
 }
 } // namespace apache::configuration

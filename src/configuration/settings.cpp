@@ -20,9 +20,10 @@ settings::settings(resources::data_store const &data) {
   apply();
 }
 void settings::apply() {
-  // Older preference files have neither Redux setting. Ignore malformed edits.
+  // Keep the defaults for missing or malformed Redux preferences.
   graphics.field_of_view = 90;
   graphics.lod_distance_multiplier = 6;
+  graphics.terrain = terrain_rendering::automatic;
   if(auto value{values.get("Redux FOV")}) {
     try {
       graphics.field_of_view = parse_field_of_view(*value);
@@ -33,8 +34,14 @@ void settings::apply() {
       graphics.lod_distance_multiplier = parse_lod_distance_multiplier(*value);
     } catch(std::runtime_error const&) {}
   }
+  if(auto value{values.get("Redux terrain")}) {
+    try {
+      graphics.terrain = parse_terrain_rendering(*value);
+    } catch(std::runtime_error const&) {}
+  }
   if(fov_override) graphics.field_of_view = *fov_override;
   if(lod_override) graphics.lod_distance_multiplier = *lod_override;
+  if(terrain_override) graphics.terrain = *terrain_override;
   auto const integer{[&](std::string_view key, int fallback, int maximum){
     return static_cast<unsigned int>(std::clamp(values.integer(key).value_or(fallback), 0, maximum));
   }};
@@ -176,9 +183,15 @@ void settings::set_lod_distance_multiplier(double const value) {
   values.set("Redux LOD distance", text);
   apply();
 }
-void settings::override_graphics(std::optional<double> const fov, std::optional<double> const lod) {
+void settings::set_terrain_rendering(terrain_rendering const value) {
+  values.set("Redux terrain", terrain_names.at(static_cast<size_t>(value)));
+  terrain_override.reset();
+  apply();
+}
+void settings::override_graphics(std::optional<double> const fov, std::optional<double> const lod, std::optional<terrain_rendering> const terrain) {
   fov_override = fov;
   lod_override = lod;
+  terrain_override = terrain;
   apply();
 }
 } // namespace apache::configuration

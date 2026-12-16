@@ -97,7 +97,8 @@ void mission_frontend::apply_preferences() {
   options.axes = settings.axes;
   options.graphics.field_of_view = settings.graphics.field_of_view;
   options.graphics.lod_distance_multiplier = settings.graphics.lod_distance_multiplier;
-  if(prepared) prepared->configure_graphics(options.graphics);
+  options.graphics.terrain = settings.graphics.terrain;
+  if(prepared) prepared->configure_graphics(options.graphics, options.detail);
 }
 void mission_frontend::visible(std::string_view const name, bool const show) {
   auto &object{interface.named(name)};

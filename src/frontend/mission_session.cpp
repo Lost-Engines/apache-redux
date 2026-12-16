@@ -7,6 +7,7 @@
 #include "render/display_layout.h"
 #include "render/vector_hud.h"
 #include "resources/reader.h"
+#include "visual_detail.h"
 
 namespace apache::frontend {
 namespace {
@@ -106,7 +107,6 @@ mission_session::mission_session(resources::data_store const &data, resources::m
     avionics{panels, runtime.trig, runtime.executable},
     frame{options.graphics.fixed_resolution ? options.graphics.fixed_resolution->width : overlay.image.width, options.graphics.fixed_resolution ? options.graphics.fixed_resolution->height : overlay.image.height} {
   frame.horizontal_fov = options.graphics.field_of_view;
-  visual.models.lod_distance_multiplier = options.graphics.lod_distance_multiplier;
   if(settings.shared_seat) {
     if(*settings.shared_seat != multiplayer::crew_role::pilot && *settings.shared_seat != multiplayer::crew_role::gunner) throw std::runtime_error{"Invalid shared cockpit seat"};
     settings.difficulty = 2;
@@ -360,14 +360,8 @@ mission_session::mission_session(resources::data_store const &data, resources::m
   select_view(views->modes.home);
 }
 void mission_session::detail(unsigned int const level) {
-  if(level > 9) throw std::runtime_error{"Visual detail must be between 0 and 9"};
+  apply_visual_detail(visual, level, settings.graphics);
   settings.detail = level;
-  visual.distance = level < 7 ? 1 : (level - 6) * 2 + 1;
-  visual.far_object_depth = level == 0 ? 0x200000 : 0x400000;
-  visual.terrain_detail = level < 2 ? 0 : level < 5 ? 1 : level == 5 ? 2 : 3;
-  visual.models.textures = level >= 3;
-  visual.models.gouraud = level >= 6;
-  visual.sky.cloud_flags = level == 0 ? 0 : level < 4 ? 2 : 10;
   runtime.smoke_radius = 256;
   runtime.smoke_lifetime = level < 5 ? 400 : 600;
   runtime.smoke_density = level < 2 ? 1 : level < 6 ? 2 : 3;
@@ -757,10 +751,10 @@ void mission_session::step(unsigned int const ticks) {
   }
   runtime.player_armament->update_hydra(runtime.timing.now, last_delta, controls.keyboard[4]);
 }
-void mission_session::configure_graphics(configuration::graphics const &graphics) {
+void mission_session::configure_graphics(configuration::graphics const &graphics, std::optional<unsigned int> const level) {
   settings.graphics = graphics;
   frame.horizontal_fov = graphics.field_of_view;
-  visual.models.lod_distance_multiplier = graphics.lod_distance_multiplier;
+  detail(level.value_or(settings.detail));
   views->modes.changed = true;
   quit_drawn = false;
 }

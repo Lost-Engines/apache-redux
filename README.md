@@ -35,6 +35,7 @@ That location is remembered for subsequent launches. The reference is the Januar
 - **Widescreen cockpit views.** The world fills the space around the cockpit, including the lower corners. Side-view artwork stays against the screen edges.
 - **Adjustable field of view.** Set the FOV in Preferences or on the command line, with HUD aiming cues that stay aligned with the scene.
 - **Longer detail distances.** Keep aircraft, scenery and effects detailed farther away, with an adjustable model detail distance.
+- **Classic terrain.** Fly over the angular patchwork of the 1995 release at full draw distance, or use the finer textures from 1998.
 - **HUD with live MFDs.** H cycles through the plain HUD, HUD with the pilot’s two MFDs, and HUD with all three gunner displays. The MFD views raise the horizon and HUD to their cockpit positions, with live displays along the bottom and the cockpit’s shared page selections.
 - **Smooth HUD lines.** HUD lines render smoothly at your chosen resolution. Text keeps the original pixel lettering.
 - **Sharper target views.** The F3 target preview and FLIR MFD images render at full resolution.
@@ -87,7 +88,17 @@ Fullscreen uses the display’s current resolution and refresh rate. Automatic r
 
 `--fov` sets the horizontal viewing angle in degrees, from 30 to 150. The default is the original 90°. HUD symbols scale with the field of view, keeping acquisition cues and target markers aligned with the scene; cockpit artwork and MFDs retain their normal size. A fixed resolution stays unchanged when the window is resized; its image is fitted without stretching. `--scale 2` sets the initial window to 1280×960 while keeping automatic rendering, or doubles the chosen fixed resolution's window size.
 
-**Preferences** includes **Field of view** and **LOD distance**, with a scene preview. Both choices are remembered between launches. Command-line values override saved choices for that run; selecting a new value in the menu saves it.
+**Preferences** previews and saves your field of view, LOD distance and terrain rendering choices. Command-line options override them for one run. Picking a new value in the menu saves it.
+
+Under **Terrain rendering**, choose how the ground looks, especially when flying low.
+
+| Setting | Command line | Appearance |
+| --- | --- | --- |
+| Automatic (default) | `--terrain auto` | Follows the original Visual Detail slider. The top two settings use the 1998 textures. |
+| Classic (1995) | `--terrain classic` | Uses 32×32 textures and small, flat-coloured triangles close up. |
+| Enhanced (1998) | `--terrain enhanced` | Uses 64×64 textures with perspective correction close up. |
+
+Classic and Enhanced keep the terrain at maximum draw distance. Visual Detail still controls models, clouds and effects. Both use the maps, colours and fog from the reference CD.
 
 `--lod-distance` keeps detailed models visible farther away. The default is **6×** the original distances; **1×** restores the original thresholds. It covers aircraft and attached parts, buildings, shadows, craters, debris and effects, without extending the terrain cutoff. The command line accepts values from 0.1 to 32. Larger values draw more objects and may reduce performance.
 

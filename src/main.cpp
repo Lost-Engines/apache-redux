@@ -160,6 +160,7 @@ int main(int const argc, char const *const argv[]) try {
   apache::frontend::mission_options mission_options;
   std::optional<double> fov_override;
   std::optional<double> lod_override;
+  std::optional<apache::configuration::terrain_rendering> terrain_override;
   boost::program_options::options_description general{"Apache Redux reconstruction"};
   general.add_options()
     ("help,h", "Show command-line options")
@@ -172,6 +173,7 @@ int main(int const argc, char const *const argv[]) try {
     ("resolution", boost::program_options::value<std::string>(), "Fixed 3D render size WIDTHxHEIGHT, or auto (default)")
     ("fov", boost::program_options::value<std::string>(), "Horizontal field of view, 30..150 degrees (initial default: 90)")
     ("lod-distance", boost::program_options::value<std::string>(), "Model LOD/visibility distance multiplier, 0.1..32 (default: 6)")
+    ("terrain", boost::program_options::value<std::string>(), "Terrain rendering: auto (Visual Detail), classic (1995) or enhanced (1998)")
     ("fullscreen", boost::program_options::bool_switch(&fullscreen), "Start fullscreen; Alt+Enter toggles at any time")
     ("skip-intro", boost::program_options::bool_switch(&skip_intro), "Skip opening movies and publisher logos")
     ("no-audio", boost::program_options::bool_switch(&no_audio), "Disable the playback device");
@@ -227,6 +229,10 @@ int main(int const argc, char const *const argv[]) try {
     lod_override = apache::configuration::parse_lod_distance_multiplier(arguments["lod-distance"].as<std::string>());
     mission_options.graphics.lod_distance_multiplier = *lod_override;
   }
+  if(arguments.contains("terrain")) {
+    terrain_override = apache::configuration::parse_terrain_rendering(arguments["terrain"].as<std::string>());
+    mission_options.graphics.terrain = *terrain_override;
+  }
   if(asset_directory) {
     std::cout << apache::resources::default_game_directory().string() << '\n';
     return EXIT_SUCCESS;
@@ -246,7 +252,7 @@ int main(int const argc, char const *const argv[]) try {
   std::unique_ptr<apache::frontend::mission_session> mission;
   if(mission_id && !capture.empty()) mission = std::make_unique<apache::frontend::mission_session>(data, mission_id, mission_options);
   apache::frontend::mission_frontend frontend{data, mission_options};
-  frontend.settings.override_graphics(fov_override, lod_override);
+  frontend.settings.override_graphics(fov_override, lod_override, terrain_override);
   frontend.preferences.update();
   auto &menu{frontend.interface};
   bool launched_from_menu{false};

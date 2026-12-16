@@ -4,6 +4,7 @@
 #include <iostream>
 #include <stdexcept>
 #include "configuration/graphics.h"
+#include "frontend/visual_detail.h"
 #include "render/display_layout.h"
 #include "render/projection.h"
 #include "render/rasterizer.h"
@@ -14,6 +15,37 @@ void require(bool value, char const *message) {
   if(!value) throw std::runtime_error{message};
 }
 int main() try {
+  using configuration::terrain_rendering;
+  require(configuration::graphics{}.terrain == terrain_rendering::automatic, "terrain must follow Visual Detail by default");
+  require(configuration::parse_terrain_rendering("auto") == terrain_rendering::automatic, "automatic terrain option");
+  require(configuration::parse_terrain_rendering("classic") == terrain_rendering::classic, "classic terrain option");
+  require(configuration::parse_terrain_rendering("enhanced") == terrain_rendering::enhanced, "enhanced terrain option");
+  for(auto text : {"", "0", "class", "auto-no"}) {
+    bool failed{false};
+    try {
+      configuration::parse_terrain_rendering(text);
+    } catch(std::runtime_error const &) {
+      failed = true;
+    }
+    require(failed, "invalid terrain rendering option accepted");
+  }
+  constexpr std::array<unsigned int, 10> distances{1, 1, 1, 1, 1, 1, 1, 3, 5, 7};
+  constexpr std::array<unsigned int, 10> terrain_modes{0, 0, 1, 1, 1, 2, 3, 3, 3, 3};
+  render::landscape_options scene;
+  for(unsigned int level{0}; level != distances.size(); ++level) {
+    for(auto mode : {terrain_rendering::classic, terrain_rendering::enhanced, terrain_rendering::automatic}) {
+      configuration::graphics graphics;
+      graphics.terrain = mode;
+      graphics.lod_distance_multiplier = 3.5;
+      apache::frontend::apply_visual_detail(scene, level, graphics);
+      auto const automatic{mode == terrain_rendering::automatic};
+      require(scene.distance == (automatic ? distances[level] : 7u), "incorrect terrain range");
+      require(scene.terrain_detail == (automatic ? terrain_modes[level] : mode == terrain_rendering::classic ? 2u : 3u), "incorrect terrain renderer");
+      require(scene.models.lod_distance_multiplier == 3.5 && scene.far_object_depth == (level == 0 ? 0x200000 : 0x400000), "terrain changed model visibility");
+      require(scene.models.textures == (level >= 3) && scene.models.gouraud == (level >= 6), "terrain changed model detail");
+      require(scene.sky.cloud_flags == (level == 0 ? 0u : level < 4 ? 2u : 10u), "terrain changed clouds");
+    }
+  }
   require(!configuration::parse_resolution("auto"), "automatic resolution");
   auto const size{*configuration::parse_resolution("3840x2160")};
   require(size.width == 3840 && size.height == 2160, "4K resolution");

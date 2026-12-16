@@ -73,6 +73,7 @@ add_library(apache_core
   src/frontend/mission_session.cpp
   src/frontend/mission_session_network.cpp
   src/frontend/mission_session.h
+  src/frontend/visual_detail.h
   src/frontend/briefing_map.cpp
   src/frontend/briefing_map.h
   src/frontend/map_editor.cpp src/frontend/map_editor.h

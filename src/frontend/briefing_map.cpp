@@ -3,6 +3,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include "visual_detail.h"
 
 namespace apache::frontend {
 namespace {
@@ -239,15 +240,8 @@ void briefing_map::preview() {
     preview_world->bind_scene(runtime.scene.base, runtime.scene.extra, preview_world->mobiles, preview_world->effects, preview_world->craters, preview_world->fragments);
   }
   render::landscape_options options;
-  auto const level{settings.detail};
-  options.distance = level < 7 ? 1 : (level - 6) * 2 + 1;
-  options.far_object_depth = level == 0 ? 0x200000 : 0x400000;
-  options.terrain_detail = level < 2 ? 0 : level < 5 ? 1 : level == 5 ? 2 : 3;
-  options.models.textures = level >= 3;
-  options.models.gouraud = level >= 6;
-  options.models.lod_distance_multiplier = settings.graphics.lod_distance_multiplier;
+  apply_visual_detail(options, settings.detail, settings.graphics);
   preview_frame.horizontal_fov = settings.graphics.field_of_view;
-  options.sky.cloud_flags = level == 0 ? 0 : level < 4 ? 2 : 10;
   options.shadows = false;
   preview_world->draw(preview_frame, preview_camera.camera, options);
   preview_dirty = false;
