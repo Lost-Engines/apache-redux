@@ -114,6 +114,11 @@ void pause_fade(resources::data_store const &data) {
   for(int i{0}; i < 17; ++i) session->step(10);
   session->draw();
   require(!session->paused && session->world.palette.modified == normal, "Resume should restore brightness");
+  auto const resumed{session->runtime.timing.now};
+  session->post(0x4019);
+  session->step(200);
+  session->draw();
+  require(session->paused && session->runtime.timing.now == resumed && session->world.palette.modified == normal, "Shift+P should pause at full brightness for screenshots");
 }
 
 void debrief(resources::data_store const &data) {

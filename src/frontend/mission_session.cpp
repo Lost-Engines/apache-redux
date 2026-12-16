@@ -534,7 +534,11 @@ void mission_session::command(uint16_t const key) {
     if(!network) accelerated_time = accelerated_time == 8 ? 1 : accelerated_time * 2;
     break;
   case 0x19:
-    if(!network) paused = !paused;
+  case 0x4019:
+    if(!network) {
+      paused = !paused;
+      dim_pause = paused && key == 0x19;
+    }
     break;
   case 0x31:
   case 0x4031:
@@ -721,7 +725,7 @@ void mission_session::step(unsigned int const ticks) {
   // 60 Hz, independent of the frame rate and mission time acceleration.
   int constexpr fade_duration{(50 * 200 + 59) / 60};
   int const elapsed{static_cast<int>(ticks)};
-  pause_ticks = std::clamp(pause_ticks + (paused ? elapsed : -elapsed), 0, fade_duration);
+  pause_ticks = std::clamp(pause_ticks + (dim_pause ? elapsed : -elapsed), 0, fade_duration);
   if((finished && !network) || was_prompt || quit_prompt || help_requested) return;
   if(paused) {
     // Consume held-key time for the camera without changing the saved flight inputs.

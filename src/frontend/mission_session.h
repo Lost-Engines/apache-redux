@@ -55,6 +55,7 @@ class mission_session {
   std::optional<int32_t> takeoff_clearance;
   unsigned int landing_cooldown{0};
   int pause_ticks{0};
+  bool dim_pause{false};
   std::array<unsigned int, 54> radio_effects;
   int32_t last_delta{0};
   int32_t paused_camera_delta{0};

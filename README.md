@@ -41,7 +41,7 @@ That location is remembered for subsequent launches. The reference is the Januar
 - **Sharper target views.** The F3 target preview and FLIR MFD images render at full resolution.
 - **Clearer model details.** Tree trunks, aerials and other model lines thicken with proximity and resolution.
 - **Bindable joystick and gamepad controls.** Set up a HOTAS, separate throttle and pedals, or gamepad triggers in the Controls menu. Save profiles with calibration, deadzones and response curves.
-- **Camera controls while paused.** Orbit, zoom and change views to inspect the scene or compose screenshots.
+- **Camera controls while paused.** Orbit, zoom and change views. Use Shift+P to pause at full brightness for screenshots.
 - **Convenient shortcuts.** Alt+Enter toggles fullscreen, Escape opens the exit prompt, and pressing F1 again closes the manual.
 
 ## Gameplay fixes
