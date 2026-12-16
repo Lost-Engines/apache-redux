@@ -49,6 +49,7 @@ class mission_frontend {
 public:
   std::function<void(int, int)> movie;
   std::function<void(int, int, int, int, int)> speak;
+  std::function<void(std::string const &)> debrief_music;
   std::function<void()> stop_speech;
   std::function<bool()> speech_playing;
   menu interface;

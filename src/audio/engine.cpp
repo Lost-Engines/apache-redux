@@ -128,6 +128,10 @@ void engine::mission(bool const active) {
     change(transition::restore);
   } else if(music_enabled && theme.pcm) change(transition::start, theme);
 }
+void engine::debrief_music(std::string const &name) {
+  std::lock_guard lock{mutex};
+  if(music_enabled && !in_flight && data.contains(name)) change(transition::start, source(name, 2));
+}
 void engine::cinematic(bool const active) {
   std::lock_guard lock{mutex};
   movie_active = active;

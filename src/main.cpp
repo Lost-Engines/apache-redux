@@ -318,6 +318,7 @@ int main(int const argc, char const *const argv[]) try {
       }
     };
     frontend.stop_speech = [&]{sound->stop_speech();};
+    frontend.debrief_music = [&](auto const &name){sound->debrief_music(name);};
     frontend.speech_playing = [&]{return sound->speaking();};
   }
   auto const connect_audio{[&]{

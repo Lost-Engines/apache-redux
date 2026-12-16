@@ -168,17 +168,7 @@ void mission_frontend::prepare(int const id) {
   auto const mid{static_cast<uint32_t>(id)};
   if(std::ranges::find(pilot().missions, mid, &simulation::mission_history::mission) == pilot().missions.end()) pilot().missions.push_back({mid});
   if(flow == 4 && std::ranges::find(pilot().campaign.missions, mid, &simulation::mission_history::mission) == pilot().campaign.missions.end()) pilot().campaign.missions.push_back({mid});
-  int const parent{static_cast<int>(&interface.named("_map_screen") - interface.objects().data())};
-  for(auto &object : interface.objects()) {
-    if(object.parent == parent) object.flags &= ~1u;
-  }
-  for(auto const name : {"_map_briefing_button", "_map_takeoff_button", "_map_briefing_subtitle_box", "_map_exit_button"}) visible(name, true);
-  interface.named("_map_briefing_subtitle_title").text = definition.title;
-  interface.named("_map_briefing_subtitle_text").text = text(definition, "Description");
-  interface.named("_map_briefing_subtitle_text").start_line = 0;
-  subtitles(true);
   map();
-  interface.show("_map_screen");
   network_controls();
   if(flow == 4 && settings.animations && movie) movie(zone, definition.level);
   if(flow == 4 && speak) speak(3, flow, zone, definition.level, id);
@@ -192,7 +182,40 @@ void mission_frontend::subtitles(bool const expanded) {
   bar.area.bottom = bar.area.top + height - 20;
 }
 void mission_frontend::map() {
+  // Briefing and debriefing reuse the map. Leave any open planner windows
+  // behind and bring the expanded mission text back to the top.
+  int const parent{static_cast<int>(&interface.named("_map_screen") - interface.objects().data())};
+  for(auto &object : interface.objects()) {
+    if(object.parent == parent) object.flags &= ~1u;
+  }
+  visible("_map_briefing_button", true);
+  visible("_map_briefing_subtitle_box", true);
+  visible("_map_takeoff_button", !result);
+  visible(result ? "_map_debrief_exit_button" : "_map_exit_button", true);
+  interface.named("_map_briefing_button").text = result ? "Debrief" : "Briefing";
+  auto const &definition{prepared->briefing};
+  auto &title{interface.named("_map_briefing_subtitle_title").text};
+  auto &body{interface.named("_map_briefing_subtitle_text")};
+  title = definition.title;
+  body.start_line = 0;
+  if(result) {
+    using enum simulation::mission_result;
+    title += result->title();
+    body.text.clear();
+    if(result->mission == outstanding) body.text = text(definition, "Outstanding");
+    else if(result->mission == success) body.text = text(definition, "Success");
+    else if(result->targets == failure && result->player != failure) body.text = text(definition, "Failure");
+    if(!body.text.empty()) body.text += '\n';
+    for(auto const &line : result->explanations) {
+      if(!body.text.empty()) body.text += '\n';
+      body.text += line;
+    }
+  } else {
+    body.text = text(definition, "Description");
+  }
+  subtitles(true);
   planner.open(*prepared);
+  interface.show("_map_screen");
 }
 void mission_frontend::campaign(bool const fresh) {
   if(fresh || pilot().campaign.warzone != static_cast<uint32_t>(zone)) {
@@ -271,20 +294,13 @@ void mission_frontend::complete(std::unique_ptr<mission_session> mission) {
   }
   prepared = std::move(mission);
   result = simulation::evaluate_debrief(prepared->runtime, prepared->records, prepared->runtime.random.global_seed, pilot().name);
-  interface.named("_map_briefing_subtitle_title").text = result->title();
-  auto &body{interface.named("_map_briefing_subtitle_text")};
-  body.text.clear();
-  body.start_line = 0;
-  for(auto const &line : result->explanations) {
-    if(!body.text.empty()) body.text += "\n\n";
-    body.text += line;
-  }
-  visible("_map_takeoff_button", false);
-  visible("_map_exit_button", false);
-  visible("_map_debrief_exit_button", true);
-  visible("_map_debrief_log_do_not_log_box", false);
   map();
-  interface.show("_map_screen");
+  if(debrief_music) {
+    using enum simulation::mission_result;
+    if(result->mission == outstanding) debrief_music("SOUND/OUTSTAND.RAW");
+    else if(result->mission == success) debrief_music("SOUND/SUCCESS.RAW");
+    else debrief_music(result->dead ? "SOUND/DEATH.RAW" : "SOUND/FAIL.RAW");
+  }
 }
 void mission_frontend::show_pilots(bool const transfer_campaign) {
   if(transfer_campaign) {

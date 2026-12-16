@@ -1,0 +1,211 @@
+#include <algorithm>
+#include <cstdlib>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include "audio/effects.h"
+#include "frontend/mission_frontend.h"
+#include "resources/installation.h"
+
+namespace {
+namespace frontend = apache::frontend;
+namespace simulation = apache::simulation;
+namespace resources = apache::resources;
+
+void require(bool condition, char const *message) {
+  if(!condition) throw std::runtime_error{message};
+}
+
+void landing(resources::data_store const &data, bool arcade) {
+  auto session{std::make_unique<frontend::mission_session>(data, 61, frontend::mission_options{.arcade{arcade}})};
+  auto &runtime{session->runtime};
+  auto &pilot{*runtime.pilot};
+  session->step(10);
+  require(pilot.landed() && !session->quit_prompt, "No prompt at ground start");
+  auto const position{pilot.readings().position.position};
+  auto &sector{runtime.scene.sectors.at((position[0] >> 22) * 64 + (position[1] >> 22))};
+  // Fly a short hop using the ordinary collective keys. Realistic needs
+  // a few more frames after first contact for the tail wheel to settle.
+  session->key(0x10, true);
+  for(int i{0}; i < 100 && pilot.landed(); ++i) session->step(10);
+  session->key(0x10, false);
+  require(!pilot.landed(), "Did not lift off");
+  session->key(0x1e, true);
+  for(int i{0}; i < 100 && !session->quit_prompt; ++i) session->step(10);
+  session->key(0x1e, false);
+  require(pilot.landed() && session->records.worst_landing() > 0 && !pilot.death(), "Did not touch down safely");
+  require(session->quit_prompt, "Missing end prompt on landing");
+  session->draw();
+  auto const time{runtime.timing.now};
+  session->step(10);
+  require(runtime.timing.now == time, "Prompt must freeze flight");
+  session->post(0x31);
+  session->step(10);
+  session->step(10);
+  require(!session->quit_prompt && !session->finished, "N should allow continuing the mission");
+  auto const check{[&]{
+    if(arcade) {
+      session->landing_award();
+    } else {
+      simulation::flight_step_result result;
+      result.events.push_back(simulation::flight_event::mission_end_check);
+      runtime.events.flight(result);
+    }
+  }};
+  if(arcade) {
+    check();
+    require(!session->quit_prompt, "Repeated Arcade contacts should not reopen the prompt");
+    for(int frame{0}; frame < 101; ++frame) session->step(10);
+  }
+  sector.side = 2;
+  check();
+  require(!session->quit_prompt, "No prompt in enemy territory");
+  if(arcade) for(int frame{0}; frame < 101; ++frame) session->step(10);
+  sector.side = 3;
+  check();
+  require(session->quit_prompt, "Prompt in neutral territory");
+  session->post(0x15);
+  session->step(10);
+  require(session->finished, "Y should finish the sortie");
+}
+
+void takeoff(resources::data_store const &data) {
+  apache::audio::effects mixer{data};
+  unsigned int calls{0};
+  auto const listen{[&](unsigned int id, bool cockpit){
+    if(cockpit) mixer.cockpit(id);
+    if(id == 25) {
+      require(cockpit && mixer.playing(mixer.cockpit_channel) && mixer.cockpit_effect == 25, "Clearance should play on the cockpit channel");
+      ++calls;
+    }
+  }};
+  auto session{std::make_unique<frontend::mission_session>(data, 126)};
+  session->runtime.events.sound = listen;
+  for(int frame{0}; frame < 100; ++frame) session->step(10);
+  require(!calls, "Clearance played before scheduled departure");
+  session->step(1);
+  session->step(10);
+  require(calls == 1, "Ground start needs one clearance");
+  session = std::make_unique<frontend::mission_session>(data, frontend::mission_session::quick_start(data, 3));
+  session->runtime.events.sound = listen;
+  session->step(10);
+  require(calls == 1, "Airborne start should have no clearance");
+}
+
+void pause_fade(resources::data_store const &data) {
+  auto session{std::make_unique<frontend::mission_session>(data, 61)};
+  session->step(10);
+  session->draw();
+  auto const normal{session->world.palette.modified};
+  auto const time{session->runtime.timing.now};
+  session->post(0x19);
+  session->step(100);
+  session->draw();
+  auto const partial{session->world.palette.modified};
+  session->step(100);
+  session->draw();
+  auto const dim{session->world.palette.modified};
+  require(normal != partial && partial != dim && session->runtime.timing.now == time, "Pause should fade while time is frozen");
+  for(size_t i{0}; i < dim.size(); ++i) require(dim[i] == normal[i] / 2, "Pause should halve all palette channels");
+  session->step(10);
+  session->draw();
+  require(session->world.palette.modified == dim, "Paused redraw must not compound the fade");
+  session->post(0x19);
+  for(int i{0}; i < 17; ++i) session->step(10);
+  session->draw();
+  require(!session->paused && session->world.palette.modified == normal, "Resume should restore brightness");
+}
+
+void debrief(resources::data_store const &data) {
+  auto game{std::make_unique<frontend::mission_frontend>(data)};
+  auto &ui{game->interface};
+  game->pilot().name = "Reference pilot";
+  std::string music;
+  game->debrief_music = [&](auto const &file){music = file;};
+  auto session{std::make_unique<frontend::mission_session>(data, 126)};
+  auto &runtime{session->runtime};
+  auto const player{runtime.spatial.targets[*runtime.timing.player]->identity};
+  // Search And Rescue Escort, with all marked enemy units accounted for.
+  for(size_t i{0}; i != runtime.actors.units.size(); ++i) {
+    auto const &actor{runtime.actors.units[i]};
+    if((actor.object.status & 6) != 4 || !(actor.conditions & 0x6000)) continue;
+    runtime.events.killed(runtime.spatial.targets[i]->identity, player);
+    runtime.combat.kill(i);
+  }
+  session->records.add({{12, 0, 0, 0, 0, 1}});
+  game->planner.open(*session);
+  auto const projection{game->planner.view.projection(runtime.trig)};
+  for(int x : {180, 360}) {
+    auto const p{projection.unproject(x, 140)};
+    session->records.position({p.x, p.y, 0});
+  }
+  game->planner.close();
+  for(auto name : {"_map_payload_box", "_map_key", "_map_3d_view_box", "_map_met_box"}) ui.named(name).flags |= 1;
+  ui.named("_map_briefing_subtitle_box").flags &= ~1u;
+  ui.named("_map_briefing_subtitle_text").start_line = 5;
+  game->complete(std::move(session));
+  apache::render::framebuffer frame{640, 480};
+  ui.render(frame);
+  require(ui.named("_map_briefing_button").text == "Debrief" && (ui.named("_map_briefing_subtitle_box").flags & 1), "Debrief should reopen the report");
+  for(auto name : {"_map_payload_box", "_map_key", "_map_3d_view_box", "_map_met_box", "_map_takeoff_button"}) require(!(ui.named(name).flags & 1), "Stale briefing window");
+  require(ui.named("_map_briefing_subtitle_title").text == "Search And Rescue Escort - OUTSTANDING", "Debrief title");
+  auto const &body{ui.named("_map_briefing_subtitle_text")};
+  require(!body.start_line && body.text.starts_with("All of the stranded pilots were rescued"), "Missing mission outcome");
+  require(body.text.contains("Outstanding number of targets.\n\nTargets destroyed by Reference pilot:\n  Enemy Targets:\n  3 x C130 Hercules\n  2 x MLRS AFV"), "Missing or misordered totals");
+  require(body.text.ends_with("  16 x AH1W SuperCobra") && music == "SOUND/OUTSTAND.RAW", "Incomplete debrief");
+  require(frame.image.colours[245] == resources::rgb{255, 0, 0} && std::ranges::count(frame.image.pixels, 245) >= 179, "Missing red flight track");
+  game->back();
+  ui.activated(ui.named("_map_debrief_retry_mission_button"), 0);
+  ui.render(frame);
+  require(ui.named("_map_briefing_button").text == "Briefing" && !body.text.contains("Targets destroyed by"), "Retry should show a fresh briefing");
+  require(std::ranges::count(frame.image.pixels, 245) == 0, "Previous flight track carried into retry");
+}
+
+void attribution(resources::data_store const &data) {
+  auto session{std::make_unique<frontend::mission_session>(data, 61)};
+  auto &runtime{session->runtime};
+  auto &objects{runtime.scene.base};
+  auto const player{runtime.spatial.targets[*runtime.timing.player]->identity};
+  auto const object{[&](uint32_t index, uint16_t side, uint32_t model){
+    auto &placement{objects.at(index)};
+    placement.status = static_cast<uint16_t>(side << 1);
+    placement.model = model;
+    return simulation::target_identity{simulation::target_kind::scenery, 0, index};
+  }};
+  auto const ally{object(0, 1, 34)};
+  auto const enemy{object(1, 2, 34)};
+  runtime.events.killed(object(2, 3, 34), player);
+  runtime.events.killed(object(3, 2, 157), ally);
+  runtime.events.killed(object(4, 2, 158), ally);
+  runtime.events.killed(ally, enemy);
+  objects.at(3).model = 13; // Wreckage should not replace the original in the totals.
+  session->records.add({{12, 0, 0, 0, 0, 1}});
+  auto const result{simulation::evaluate_debrief(runtime, session->records, runtime.random.global_seed, "Test")};
+  require(result.targets == simulation::mission_result::failure, "Civilian losses should count against the player");
+  std::string text;
+  for(auto const &line : result.explanations) text += line + '\n';
+  require(text.contains("Targets destroyed by Test:\n  Civilian Casualties:\n  1 x C130 Hercules"), "Player attribution");
+  require(text.contains("Targets destroyed by other allied forces:\n  Enemy Targets:\n  2 x " + runtime.models.at(156)->description), "Allied attribution and grouped models");
+  require(text.contains("Targets destroyed by enemy forces:\n  Allied Targets:\n  1 x C130 Hercules"), "Enemy attribution");
+}
+} // anonymous namespace
+
+int main() try {
+  auto const directory{std::getenv("APACHE_TEST_DATA")};
+  auto const path{directory ? std::filesystem::path{directory} : resources::default_game_directory()};
+  if(!directory && !std::filesystem::is_directory(path)) {
+    std::cout << "Set APACHE_TEST_DATA to the game directory to run mission tests.\n";
+    return 77;
+  }
+  resources::data_store const data{path};
+  landing(data, false);
+  landing(data, true);
+  takeoff(data);
+  pause_fade(data);
+  debrief(data);
+  attribution(data);
+  return EXIT_SUCCESS;
+} catch(std::exception const &error) {
+  std::cerr << error.what() << '\n';
+  return EXIT_FAILURE;
+}

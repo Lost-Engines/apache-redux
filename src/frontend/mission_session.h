@@ -52,6 +52,9 @@ class mission_session {
   unsigned int keyboard_remainder{0};
   size_t frame_number{0};
   int32_t next_radio{6000};
+  std::optional<int32_t> takeoff_clearance;
+  unsigned int landing_cooldown{0};
+  int pause_ticks{0};
   std::array<unsigned int, 54> radio_effects;
   int32_t last_delta{0};
   int32_t paused_camera_delta{0};
@@ -64,6 +67,7 @@ class mission_session {
   simulation::projectile_record *round(size_t index);
   std::optional<simulation::view_target> missile_target(size_t index);
   void command(uint16_t key);
+  void check_landing();
   void crash(bool airborne);
   void send_frame();
   void network_crash_complete();

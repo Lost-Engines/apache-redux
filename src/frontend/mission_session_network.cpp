@@ -80,7 +80,15 @@ void mission_session::restart_player() {
   network->state.dead = false;
 }
 void mission_session::landing_award() {
-  if(!network) return;
+  if(!network) {
+    // Arcade gets the prompt from the landing award. Realistic waits for
+    // the tail wheel to settle and sends mission_end_check separately.
+    if(settings.arcade) {
+      if(!landing_cooldown) check_landing();
+      landing_cooldown = 1001; // fast_clock_ must pass the five-second deadline.
+    }
+    return;
+  }
   auto const mode{network->lifecycle.mode};
   if(mode == multiplayer::game_mode::capture_the_flag) {
     for(auto const &actor : runtime.actors.units) {

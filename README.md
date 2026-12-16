@@ -53,7 +53,9 @@ That location is remembered for subsequent launches. The reference is the Januar
 
 Flight opens the training, single-mission and campaign choices. Briefing maps support route editing, payload selection and a live 3D preview. Use Preferences to choose graphics, flight model, difficulty, audio and keyboard/joystick controls.
 
-Arrow keys control pitch and roll, Q/A change collective, Enter selects a weapon, and Space fires. F2/F3 select the pilot/gunner cockpit; F4/F5 look left/right. F1 opens the illustrated manual in single-player flight; press F1 again or F2 to return to the pilot cockpit. P or Pause pauses; Escape asks whether to end the sortie. Press Y to confirm, or N or Escape to cancel. Ctrl+Escape also works.
+Arrow keys control pitch and roll, Q/A change collective, Enter selects a weapon, and Space fires. F2/F3 select the pilot/gunner cockpit. F4/F5 look left and right. F1 opens the illustrated manual in single-player flight. Press F1 again or F2 to return to the pilot cockpit. P or Pause pauses and dims the screen.
+
+Landing in friendly or neutral territory brings up the end-of-mission prompt. Escape or Ctrl+Escape opens it in flight. Press Y to finish, or N or Escape to keep flying. After training, single missions and campaign sorties, the debrief shows your flight path in red and lists losses by side.
 
 F6 shows the helicopter from outside. Hold Alt and use the arrow keys (or your selected joystick) to orbit it; comma and period zoom out and in. Camera movement and view switching work while paused. H selects the full-screen helmet display. Press H again to add the pilot’s two MFDs in the lower corners, again for the gunner’s three displays, and again for the plain HUD. The MFD views keep the horizon and HUD at cockpit height. Brackets cycle the displayed MFD pages; Shift reverses direction and Ctrl switches a display off or on. F2 returns to the pilot cockpit. I switches the HUD between black and green; V toggles the pilot’s night-vision system (PNVS).
 

@@ -177,6 +177,16 @@ void briefing_map::refresh() {
   overlay.clear();
   draw_map_routes(overlay, view, commands, r.trig, font, enabled(2), enabled(3, false));
   image.blit(overlay.image, 0, 0, true);
+  // The flown track sits above the planned routes even when waypoints are hidden.
+  auto const projection{view.projection(r.trig)};
+  render::rasterizer raster{image};
+  std::optional<render::vertex2> previous;
+  for(auto const &record : mission->records.entries) {
+    if(record.words[0] != 3) continue;
+    render::vertex2 const point{static_cast<int32_t>(record.words[1]), static_cast<int32_t>(record.words[2])};
+    if(auto line{projection.clip_line(point, previous.value_or(point))}) raster.line((*line)[0], (*line)[1], 245);
+    previous = point;
+  }
   dirty = false;
 }
 void briefing_map::paint(render::framebuffer &target, widget const &object) {

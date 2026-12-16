@@ -1,9 +1,75 @@
 #include "mission_debrief.h"
 #include <algorithm>
+#include <map>
 #include <stdexcept>
 #include "mission_runtime.h"
 
 namespace apache::simulation {
+namespace {
+// initialise_debrief_ collects multiple models under the same name. A zero
+// entry omits the model from both the report and the casualty penalty.
+uint32_t debrief_model(uint32_t const model) {
+  static auto constexpr aliases{[]{
+    std::array<uint16_t, 1314> result{};
+    for(size_t i{0}; i != result.size(); ++i) result[i] = static_cast<uint16_t>(i);
+    for(auto i : {13, 19, 25, 28, 102, 141, 144}) result[i] = 0;
+    for(auto i : {41, 62, 195, 197, 257}) result[i] = 11;
+    result[103] = 64;
+    result[46] = 111;
+    result[154] = result[155] = 153;
+    for(size_t i{157}; i <= 168; ++i) result[i] = 156;
+    for(size_t i{185}; i <= 188; ++i) result[i] = 156;
+    for(size_t i{351}; i <= 369; ++i) result[i] = 350;
+    for(size_t i{374}; i <= 383; ++i) result[i] = 350;
+    result[412] = 408;
+    result[38] = 273;
+    result[264] = result[476] = 267;
+    result[426] = 216;
+    return result;
+  }()};
+  return model < aliases.size() ? aliases[model] : 0;
+}
+// Outer index is the destroyer (player, allied forces, enemy forces).
+// Each group lists allied, enemy and civilian losses in model number order.
+using loss_table = std::array<std::array<std::map<uint32_t, unsigned int>, 3>, 3>;
+void append_losses(debrief_result &result, loss_table const &losses, resources::model_archive const &models, std::string_view const pilot) {
+  static std::array<std::array<std::string_view, 3>, 3> constexpr labels{{
+    {"  Friendly Fire Casualties Caused:", "  Enemy Targets:", "  Civilian Casualties:"},
+    {"  Allied Friendly Fire Casualties:", "  Enemy Targets:", "  Civilian Casualties:"},
+    {"  Allied Targets:", "  Enemy Friendly Fire Casualties:", "  Civilian Casualties:"}
+  }};
+  std::array<std::string_view, 3> const sources{pilot.empty() ? "you" : pilot, "other allied forces", "enemy forces"};
+  auto &lines{result.explanations};
+  for(size_t source{0}; source != losses.size(); ++source) {
+    bool heading{false};
+    for(size_t side{0}; side != losses[source].size(); ++side) {
+      auto const &group{losses[source][side]};
+      if(group.empty()) continue;
+      if(!heading) {
+        lines.emplace_back();
+        lines.push_back("Targets destroyed by " + std::string{sources[source]} + ":");
+        heading = true;
+      }
+      lines.emplace_back(labels[source][side]);
+      for(auto const &[model, count] : group) {
+        lines.push_back("  " + std::to_string(count) + " x " + models[model]->description);
+      }
+    }
+  }
+}
+} // anonymous namespace
+void record_destruction(debrief_records &records, mission_runtime const &runtime, target_identity const &target, target_identity const &source, uint8_t const remote) {
+  if(target.kind != target_kind::mobile && target.kind != target_kind::scenery) return;
+  auto const player{runtime.spatial.mobile_id(*runtime.timing.player)};
+  auto who{source.kind == target_kind::mobile ? source.index : UINT32_MAX};
+  if(remote == 3) who = player; // Our crew's kill, reported by the other seat.
+  uint32_t destroyer{remote};
+  if(who == player) destroyer = 0;
+  else if(!remote) destroyer = runtime.targets.describe({source}).side == 1 ? 1 : 2;
+  // Capture the original model and allegiance before a building becomes rubble.
+  auto const victim{runtime.targets.describe({target})};
+  records.add({{target.kind == target_kind::mobile ? 8u : 9u, static_cast<uint32_t>(victim.side), who, victim.model, destroyer, target.index}});
+}
 std::optional<target_identity> nearest_ground_object(mission_scenery const &scene, int32_t const x, int32_t const y) {
   if(x < 0 || y < 0 || x >= 0x10000000 || y >= 0x10000000) return {};
   unsigned int const sector{static_cast<unsigned int>((x >> 22) * 64 + (y >> 22))};
@@ -30,6 +96,15 @@ debrief_result evaluate_debrief(mission_runtime const &runtime, debrief_records 
   debrief_result result;
   result.time = records.elapsed();
   std::array<int32_t, 3> counts{};
+  loss_table losses;
+  for(auto const &record : records.entries) {
+    auto const &[type, side, source, original, destroyer, target]{record.words};
+    if((type != 8 && type != 9) || side < 1 || side > 3 || destroyer >= losses.size()) continue;
+    auto const model{debrief_model(original)};
+    if(!model || model >= runtime.models.size() || !runtime.models[model]) continue;
+    ++losses[destroyer][side - 1][model];
+    if(destroyer == 0 && side != 2) ++counts[0];
+  }
   auto const player_id{runtime.spatial.mobile_id(*runtime.timing.player)};
   for(auto const &group : runtime.actors.groups) {
     auto const flags{runtime.actors.units.at(group.units.front()).conditions};
@@ -81,79 +156,7 @@ debrief_result evaluate_debrief(mission_runtime const &runtime, debrief_records 
     auto const &model{*runtime.models[collision]};
     name = model.description;
     if(runtime.pilot->death() == 2) {
-      // initialise_debrief_ groups wreckage/attachments under their parent name.
-      static auto constexpr aliases{[]{
-        std::array<uint16_t, 1314> result{};
-        for(size_t i{0}; i != result.size(); ++i) result[i] = static_cast<uint16_t>(i);
-        result[13] = 0;
-        result[144] = 0;
-        result[19] = 0;
-        result[141] = 0;
-        result[25] = 0;
-        result[28] = 0;
-        result[102] = 0;
-        result[103] = 64;
-        result[46] = 111;
-        result[157] = 156;
-        result[158] = 156;
-        result[159] = 156;
-        result[160] = 156;
-        result[161] = 156;
-        result[162] = 156;
-        result[163] = 156;
-        result[164] = 156;
-        result[165] = 156;
-        result[166] = 156;
-        result[167] = 156;
-        result[168] = 156;
-        result[185] = 156;
-        result[186] = 156;
-        result[187] = 156;
-        result[188] = 156;
-        result[351] = 350;
-        result[352] = 350;
-        result[353] = 350;
-        result[354] = 350;
-        result[355] = 350;
-        result[356] = 350;
-        result[357] = 350;
-        result[358] = 350;
-        result[359] = 350;
-        result[360] = 350;
-        result[361] = 350;
-        result[362] = 350;
-        result[363] = 350;
-        result[364] = 350;
-        result[365] = 350;
-        result[366] = 350;
-        result[367] = 350;
-        result[368] = 350;
-        result[369] = 350;
-        result[374] = 350;
-        result[375] = 350;
-        result[376] = 350;
-        result[377] = 350;
-        result[378] = 350;
-        result[379] = 350;
-        result[380] = 350;
-        result[381] = 350;
-        result[382] = 350;
-        result[383] = 350;
-        result[412] = 408;
-        result[38] = 273;
-        result[154] = 153;
-        result[155] = 153;
-        result[264] = 267;
-        result[476] = 267;
-        result[426] = 216;
-        result[257] = 11;
-        result[62] = 11;
-        result[41] = 11;
-        result[195] = 11;
-        result[197] = 11;
-        return result;
-      }()};
-      auto const alias{collision < aliases.size() ? aliases[collision] : uint16_t{0}};
+      auto const alias{debrief_model(collision)};
       if(alias && alias < runtime.models.size() && runtime.models[alias]) {
         name = runtime.models[alias]->description;
       } else {
@@ -164,6 +167,7 @@ debrief_result evaluate_debrief(mission_runtime const &runtime, debrief_records 
   result.death(runtime.pilot->death(), collision, position[2], runtime.environment.surface(position[0], position[1]), random, name);
   result.landing(records.worst_landing(), runtime.pilot->death(), random);
   result.pilot_explanation(pilot_name);
+  append_losses(result, losses, runtime.models, pilot_name);
   return result;
 }
 } // namespace apache::simulation

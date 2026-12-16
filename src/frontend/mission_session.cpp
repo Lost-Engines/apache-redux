@@ -118,6 +118,8 @@ mission_session::mission_session(resources::data_store const &data, resources::m
     return runtime.mission.tasks[actor.location.task].user && actor.location.member == 0 && (first ? actor.location.group == 0 : actor.serial == static_cast<int32_t>(settings.connection->local));
   })};
   if(player == runtime.actors.units.end()) throw std::runtime_error{"Mission has no player aircraft"};
+  auto const &departure{runtime.mission.tasks[player->location.task].actors[player->location.group]};
+  if(!departure.waypoints.empty() && departure.waypoints.front().position[2] == 0) takeoff_clearance = departure.start_time;
   runtime.timing.game_flow = briefing.flow;
   runtime.start_player(static_cast<size_t>(player - runtime.actors.units.begin()), {
     .arcade{settings.arcade},
@@ -213,6 +215,9 @@ mission_session::mission_session(resources::data_store const &data, resources::m
     }
     for(auto event : result.events) {
       switch(event) {
+      case mission_end_check:
+        check_landing();
+        break;
       case fuel_exhausted:
         communications.add("OUT OF FUEL", 3, 2000);
         break;
@@ -263,10 +268,7 @@ mission_session::mission_session(resources::data_store const &data, resources::m
   };
   runtime.events.killed = [this](auto const &target, auto const &source){
     if(network) network->record_kill(target, source);
-    uint32_t const who{source.kind == simulation::target_kind::mobile ? source.index : UINT32_MAX};
-    if(target.kind == simulation::target_kind::mobile) {
-      records.add({{8, static_cast<uint32_t>(runtime.timing.now), who, 0, 0, target.index}});
-    } else if(target.kind == simulation::target_kind::scenery) records.add({{9, static_cast<uint32_t>(runtime.timing.now), who, static_cast<uint32_t>(target.layer), 0, target.index}});
+    simulation::record_destruction(records, runtime, target, source);
   };
   runtime.events.notice = [this](auto text, auto priority, auto lifetime){communications.add(text, priority, lifetime);};
   runtime.events.warning_message = [this](size_t slot, bool added, auto text){
@@ -288,6 +290,9 @@ mission_session::mission_session(resources::data_store const &data, resources::m
       chat->add("> " + name + ": " + std::string{text}, runtime.timing.now);
     };
     network = std::make_unique<simulation::mission_network>(runtime);
+    network->remote_killed = [this](auto const &target, uint8_t cause){
+      simulation::record_destruction(records, runtime, target, {}, cause);
+    };
     network->enabled = network->state.active = true;
     if(settings.connection) {
       auto const &connection{*settings.connection};
@@ -423,6 +428,11 @@ void mission_session::crash(bool const airborne) {
   } else {
     runtime.weapons->visuals.add_ground_explosion(object.world.position, 0x3200, runtime.terrain);
   }
+}
+void mission_session::check_landing() {
+  if(network || runtime.pilot->death()) return;
+  auto const &position{runtime.pilot->readings().position.position};
+  if(runtime.scene.owner(position[0] >> 22, position[1] >> 22) != 2) quit_prompt = true;
 }
 void mission_session::request_end(unsigned int const cause) {
   ending.cause = runtime.pilot->death();
@@ -694,6 +704,7 @@ void mission_session::command(uint16_t const key) {
 void mission_session::step(unsigned int const ticks) {
   if(ticks == 0 || ticks > 200) throw std::runtime_error{"Mission frame interval must be 1 to 200 ticks"};
   paused_camera_delta = 0;
+  landing_cooldown -= std::min(landing_cooldown, ticks);
   runtime.frame = ++frame_number;
   frame_time = static_cast<double>(ticks) * 0.005;
   last_delta = static_cast<int32_t>(std::min(frame_time * 2147483648.0, static_cast<double>(INT32_MAX)));
@@ -706,6 +717,11 @@ void mission_session::step(unsigned int const ticks) {
     if(quit_prompt != was_prompt || help_requested || finished) break;
   }
   commands.clear();
+  // game_pause_ fades by one percent per retrace. Allow 50 retraces at
+  // 60 Hz, independent of the frame rate and mission time acceleration.
+  int constexpr fade_duration{(50 * 200 + 59) / 60};
+  int const elapsed{static_cast<int>(ticks)};
+  pause_ticks = std::clamp(pause_ticks + (paused ? elapsed : -elapsed), 0, fade_duration);
   if((finished && !network) || was_prompt || quit_prompt || help_requested) return;
   if(paused) {
     // Consume held-key time for the camera without changing the saved flight inputs.
@@ -750,6 +766,11 @@ void mission_session::step(unsigned int const ticks) {
     if((cause == 2 || cause == 3 || cause == 4 || cause == 10 || cause == 11 || cause == 12) && views->modes.mode != 19 && !views->context.following) select_view(19);
   }
   runtime.player_armament->update_hydra(runtime.timing.now, last_delta, controls.keyboard[4]);
+  if(runtime.pilot->death()) quit_prompt = false;
+  if(takeoff_clearance && runtime.timing.now > *takeoff_clearance) {
+    takeoff_clearance.reset();
+    if(runtime.events.sound) runtime.events.sound(25, true);
+  }
 }
 void mission_session::configure_graphics(configuration::graphics const &graphics, std::optional<unsigned int> const level) {
   settings.graphics = graphics;
@@ -782,6 +803,10 @@ void mission_session::draw() {
   world.palette.additional_faders.assign(faders.begin(), faders.end());
   world.palette.additional_faders.push_back({true, 10000, 2, 254, night_vision ? 1 : 0, {0, 1, 1}});
   world.palette.additional_faders.push_back({false, INT32_MAX, 0, 256, camera.fade, {0, 0, 0}});
+  if(pause_ticks) {
+    int32_t const level{static_cast<int32_t>(int64_t{pause_ticks * 60 / 200} * INT32_MAX / 100)};
+    world.palette.additional_faders.push_back({false, INT32_MAX, 0, 256, level, {0, 0, 0}});
+  }
   auto const viewport{views->modes.viewport(settings.video_mode)};
   render::rectangle const original_view{viewport[0], viewport[1], viewport[0] + viewport[2] - 1, viewport[1] + viewport[3] - 1};
   render::display_layout const layout{frame.image.width, frame.image.height, overlay.image.width, overlay.image.height, original_view, settings.graphics.field_of_view};

@@ -41,6 +41,7 @@ public:
   void stop_speech();
   bool speaking();
   void mission(bool active);
+  void debrief_music(std::string const &name);
   void pause(bool active);
   void cinematic(bool active);
   void play(unsigned int id, int32_t volume, int32_t pan = 32768);
