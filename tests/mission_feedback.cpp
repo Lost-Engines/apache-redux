@@ -153,17 +153,56 @@ void debrief(resources::data_store const &data) {
   ui.render(frame);
   require(ui.named("_map_briefing_button").text == "Debrief" && (ui.named("_map_briefing_subtitle_box").flags & 1), "Debrief should reopen the report");
   for(auto name : {"_map_payload_box", "_map_key", "_map_3d_view_box", "_map_met_box", "_map_takeoff_button"}) require(!(ui.named(name).flags & 1), "Stale briefing window");
-  require(ui.named("_map_briefing_subtitle_title").text == "Search And Rescue Escort - OUTSTANDING", "Debrief title");
+  require(ui.named("_map_briefing_subtitle_title").text == " - OUTSTANDING", "Debrief title");
   auto const &body{ui.named("_map_briefing_subtitle_text")};
   require(!body.start_line && body.text.starts_with("All of the stranded pilots were rescued"), "Missing mission outcome");
   require(body.text.contains("Outstanding number of targets.\n\nTargets destroyed by Reference pilot:\n  Enemy Targets:\n  3 x C130 Hercules\n  2 x MLRS AFV"), "Missing or misordered totals");
   require(body.text.ends_with("  16 x AH1W SuperCobra") && music == "SOUND/OUTSTAND.RAW", "Incomplete debrief");
   require(frame.image.colours[245] == resources::rgb{255, 0, 0} && std::ranges::count(frame.image.pixels, 245) >= 179, "Missing red flight track");
   game->back();
-  ui.activated(ui.named("_map_debrief_retry_mission_button"), 0);
+  ui.render(frame);
+  ui.move(285, 223);
+  ui.button(true);
+  ui.button(false);
   ui.render(frame);
   require(ui.named("_map_briefing_button").text == "Briefing" && !body.text.contains("Targets destroyed by"), "Retry should show a fresh briefing");
   require(std::ranges::count(frame.image.pixels, 245) == 0, "Previous flight track carried into retry");
+}
+
+void campaign_briefing(resources::data_store const &data) {
+  auto game{std::make_unique<frontend::mission_frontend>(data)};
+  auto &ui{game->interface};
+  apache::render::framebuffer frame{640, 480};
+  auto const click{[&](int const x, int const y){
+    ui.move(x, y);
+    ui.button(true);
+    ui.button(false);
+    ui.render(frame);
+  }};
+  auto const visible{[&](std::string_view const name){return (ui.named(name).flags & 1) != 0;}};
+  game->prepare(2);
+  ui.render(frame);
+  require(!visible("_map_briefing_subtitle_box"), "Briefing should wait for a click");
+  click(595, 9);
+  require(visible("_map_briefing_subtitle_box"), "Briefing did not open");
+  auto const &text{ui.named("_map_briefing_subtitle_text").text};
+  require(text.starts_with("Helicopters: 4\nTargets: Artillery\nWeapons: 16 Hellfire\n"), "Unexpected briefing line breaks");
+  require(ui.named("_map_briefing_subtitle_scrollbar").range[1] == 8, "Long Range Bombardment should fit in nine lines");
+  click(590, 29);
+  auto mission{game->takeoff()};
+  require(mission && mission->briefing.id == 2, "Wrong mission launched");
+  mission->step(10);
+  game->complete(std::move(mission));
+  ui.render(frame);
+  require(visible("_map_briefing_subtitle_box"), "Debrief should open automatically");
+  require(ui.named("_map_briefing_subtitle_title").text == " - ABORTED" &&
+          text == "\n\nInsufficient targets destroyed.", "Campaign debrief spacing and heading");
+  click(618, 470);
+  require(visible("_map_debrief_log_do_not_log_box") && !visible("_map_debrief_do_not_log_mission_button"), "Campaign log choices");
+  click(285, 223);
+  require(visible("_map_debrief_log_do_not_log_box"), "Hidden lower Retry still accepts clicks");
+  click(330, 198);
+  require(!visible("_map_debrief_log_do_not_log_box") && visible("_map_takeoff_button"), "Retry beside Yes did not reopen the mission");
 }
 
 void attribution(resources::data_store const &data) {
@@ -208,6 +247,7 @@ int main() try {
   takeoff(data);
   pause_fade(data);
   debrief(data);
+  campaign_briefing(data);
   attribution(data);
   return EXIT_SUCCESS;
 } catch(std::exception const &error) {

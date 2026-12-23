@@ -60,6 +60,22 @@ std::vector<tagged_section> tagged_text(std::string_view text) {
   }
   return result;
 }
+std::string mission_briefing::section_text(std::string_view const tag) const {
+  std::string result;
+  bool active{false};
+  for(auto const &section : text) {
+    if(section.tag != "Para") {
+      active = section.tag == tag;
+    } else if(active) result += '\n';
+    if(active) {
+      for(auto const &line : section.lines) {
+        if(!result.empty() && result.back() != ' ' && result.back() != '\n') result += ' ';
+        result += line;
+      }
+    }
+  }
+  return result;
+}
 std::vector<mission_briefing> read_mission_briefings(std::span<uint8_t const> bytes) {
   reader in{bytes, "mission briefings"};
   std::vector<mission_briefing> result;

@@ -100,6 +100,10 @@ void inspect_frontend(apache::resources::data_store const &data, std::istream &i
       input >> c.heading >> c.pitch >> c.roll;
       c.target(c.camera.position[0], c.camera.position[1]);
       app.planner.tick(0);
+    } else if(command == "prepare") {
+      int id;
+      if(!(input >> id) || mission) throw std::runtime_error{"Expected a mission number outside flight"};
+      app.prepare(id);
     } else if(command == "widgetbounds") {
       std::string name;
       input >> std::quoted(name);

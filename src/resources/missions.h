@@ -2,6 +2,7 @@
 #include <array>
 #include <map>
 #include <optional>
+#include <string_view>
 #include "math/geometry.h"
 #include "executable.h"
 
@@ -18,6 +19,7 @@ struct mission_briefing {
   int32_t level{0};
   std::string title;
   std::vector<tagged_section> text;
+  std::string section_text(std::string_view tag) const;
 };
 std::vector<mission_briefing> read_mission_briefings(std::span<uint8_t const> bytes);
 struct route_waypoint {

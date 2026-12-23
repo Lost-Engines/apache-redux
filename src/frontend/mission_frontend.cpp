@@ -6,22 +6,6 @@
 
 namespace apache::frontend {
 namespace {
-std::string text(resources::mission_briefing const &mission, std::string_view const tag) {
-  std::string result;
-  bool active{false};
-  for(auto const &section : mission.text) {
-    if(section.tag != "Para") {
-      active = section.tag == tag;
-    } else if(active) result += "\n\n";
-    if(active) {
-      for(auto const &line : section.lines) {
-        if(!result.empty() && result.back() != ' ' && result.back() != '\n') result += ' ';
-        result += line;
-      }
-    }
-  }
-  return result;
-}
 uint32_t hours_now() {
   return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::hours>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
@@ -29,6 +13,19 @@ std::string zone_name(int const zone) {
   return std::array<std::string, 4>{"yemen", "korea", "cyprus", "fhood"}.at(static_cast<size_t>(zone - 1));
 }
 } // anonymous namespace
+void arrange_log_buttons(widget const &box, widget &decline, widget &retry, bool const campaign) {
+  // check_debrief_exit_ reuses the No slot for Retry in a campaign.
+  // Restore both positions each time, since missions share these widgets.
+  auto const button{[&](int const x, int const y){
+    int const left{box.area.left + x};
+    int const top{box.area.top + y};
+    return render::rectangle{left, top, left + 79, top + 15};
+  }};
+  decline.area = button(120, 50);
+  decline.flags = (decline.flags & ~1u) | static_cast<unsigned int>(!campaign);
+  retry.area = campaign ? decline.area : button(75, 75);
+}
+
 mission_frontend::mission_frontend(resources::data_store const &data, mission_options const settings)
   : data{data},
     definitions{resources::read_mission_briefings(data.read("MISSDATA/MISSIONS.BLK"))},
@@ -125,7 +122,7 @@ void mission_frontend::list() {
     numbers += std::to_string(mission.id);
     auto const found{std::ranges::find(pilot().missions, static_cast<uint32_t>(mission.id), &simulation::mission_history::mission)};
     unsigned int const state{found == pilot().missions.end() ? 0u : static_cast<unsigned int>(found->result)};
-    ticks += state == 0 ? ' ' : state == 1 ? '-' : static_cast<char>(5 - state);
+    ticks += state == 0 ? '.' : state == 1 ? '-' : static_cast<char>(5 - state);
   }
   auto &entries{interface.named("_mission_selection_list")};
   entries.text = names;
@@ -150,7 +147,7 @@ void mission_frontend::select(int const row) {
   visible("_mission_select_background", selected >= 0);
   visible("_mission_selection_load_button", selected >= 0);
   if(selected >= 0) {
-    interface.named("_mission_selection_info_text").text = text(definitions[listed[static_cast<size_t>(selected)]], "Description");
+    interface.named("_mission_selection_info_text").text = definitions[listed[static_cast<size_t>(selected)]].section_text("Description");
     interface.named("_mission_selection_info_text").start_line = 0;
     if(speak) speak(flow == 2 ? 10 : flow == 3 ? 6 : 3, flow, zone, static_cast<int>(pilot().campaign.level), selected + 1);
   }
@@ -182,36 +179,36 @@ void mission_frontend::subtitles(bool const expanded) {
   bar.area.bottom = bar.area.top + height - 20;
 }
 void mission_frontend::map() {
-  // Briefing and debriefing reuse the map. Leave any open planner windows
-  // behind and bring the expanded mission text back to the top.
+  // do_briefing_ leaves the map clear until Briefing is pressed.
+  // do_debrief_ opens the expanded report immediately.
   int const parent{static_cast<int>(&interface.named("_map_screen") - interface.objects().data())};
   for(auto &object : interface.objects()) {
     if(object.parent == parent) object.flags &= ~1u;
   }
   visible("_map_briefing_button", true);
-  visible("_map_briefing_subtitle_box", true);
+  visible("_map_briefing_subtitle_box", result.has_value());
   visible("_map_takeoff_button", !result);
   visible(result ? "_map_debrief_exit_button" : "_map_exit_button", true);
   interface.named("_map_briefing_button").text = result ? "Debrief" : "Briefing";
   auto const &definition{prepared->briefing};
   auto &title{interface.named("_map_briefing_subtitle_title").text};
   auto &body{interface.named("_map_briefing_subtitle_text")};
-  title = definition.title;
+  title = result ? result->title() : definition.title;
   body.start_line = 0;
   if(result) {
     using enum simulation::mission_result;
-    title += result->title();
     body.text.clear();
-    if(result->mission == outstanding) body.text = text(definition, "Outstanding");
-    else if(result->mission == success) body.text = text(definition, "Success");
-    else if(result->targets == failure && result->player != failure) body.text = text(definition, "Failure");
-    if(!body.text.empty()) body.text += '\n';
+    if(result->mission == outstanding) body.text = definition.section_text("Outstanding");
+    else if(result->mission == success) body.text = definition.section_text("Success");
+    else if(result->targets == failure && result->player != failure) body.text = definition.section_text("Failure");
+    // append_debrief_explanations_ adds a separator even without outcome text.
+    body.text += '\n';
     for(auto const &line : result->explanations) {
-      if(!body.text.empty()) body.text += '\n';
+      body.text += '\n';
       body.text += line;
     }
   } else {
-    body.text = text(definition, "Description");
+    body.text = definition.section_text("Description");
   }
   subtitles(true);
   planner.open(*prepared);
@@ -392,7 +389,9 @@ void mission_frontend::back() {
   if(current == "_map_screen" && result) {
     visible("_map_debrief_log_do_not_log_box", true);
     visible("_map_debrief_retry_mission_button", true);
-    visible("_map_debrief_do_not_log_mission_button", flow != 4);
+    arrange_log_buttons(interface.named("_map_debrief_log_do_not_log_box"),
+                        interface.named("_map_debrief_do_not_log_mission_button"),
+                        interface.named("_map_debrief_retry_mission_button"), flow == 4);
   } else {
     if(current == "_map_screen") {
       planner.close();
