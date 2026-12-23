@@ -313,7 +313,6 @@ bool briefing_map::activate(widget &object) {
     } else if(object.action == "notify_waypoint_type_" && settings.planner) {
       editor.cycle_type();
     } else if(object.action == "notify_waypoint_tool_info_") {
-      object.on = !object.on;
       visible("_map_waypoint_information_box", object.on);
       if(object.on) show("_map_waypoint_information_box");
     }
@@ -323,7 +322,6 @@ bool briefing_map::activate(widget &object) {
     return true;
   }
   if(object.action == "notify_map_key_button_" && object.item > 0 && object.item < 17) {
-    object.on = !object.on;
     settings.set(key_names[static_cast<size_t>(object.item)], object.on ? 1 : 0);
     dirty = true;
     return true;

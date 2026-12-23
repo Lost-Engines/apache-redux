@@ -45,7 +45,9 @@ struct events {
   struct click {
     unsigned int button;
     bool down;
+    apache::platform::cursor position;
   };
+  apache::platform::cursor position;
   std::vector<click> clicks;
 };
 // Playback uses the original 16-tick frame interval (200 Hz clock). Slow
@@ -349,8 +351,16 @@ int main(int const argc, char const *const argv[]) try {
   glfwSetCharCallback(window.get(), [](GLFWwindow *handle, unsigned int value){
     static_cast<events*>(glfwGetWindowUserPointer(handle))->keys.push_back({static_cast<int>(value), 0, true, true});
   });
+  // Querying the OS inside a button callback can return a later position
+  // than the motion event that actually preceded that button.
+  glfwGetCursorPos(window.get(), &input.position.x, &input.position.y);
+  glfwSetCursorPosCallback(window.get(), [](GLFWwindow *const handle, double const x, double const y){
+    static_cast<events*>(glfwGetWindowUserPointer(handle))->position = {x, y};
+  });
   glfwSetMouseButtonCallback(window.get(), [](GLFWwindow *const handle, int const button, int const action, int){
-    if(button == GLFW_MOUSE_BUTTON_LEFT || button == GLFW_MOUSE_BUTTON_RIGHT) static_cast<events*>(glfwGetWindowUserPointer(handle))->clicks.push_back({button == GLFW_MOUSE_BUTTON_LEFT ? 0u : 1u, action == GLFW_PRESS});
+    if(button != GLFW_MOUSE_BUTTON_LEFT && button != GLFW_MOUSE_BUTTON_RIGHT) return;
+    auto &input{*static_cast<events*>(glfwGetWindowUserPointer(handle))};
+    input.clicks.push_back({button == GLFW_MOUSE_BUTTON_LEFT ? 0u : 1u, action == GLFW_PRESS, input.position});
   });
   if(!mission_id && !frame_limit && selected_menu == "_main_screen" && !quick && pressed.empty()) {
     bool skipped{false};
@@ -460,11 +470,26 @@ int main(int const argc, char const *const argv[]) try {
     if(!in_flight_help) frontend.planner.tick(std::chrono::duration<double>(now - previous_time).count());
     previous_time = now;
     tick_fraction = 0;
-    auto const cursor{window.cursor_position()};
-    menu.move(cursor ? static_cast<int>(cursor->x) : -1, cursor ? static_cast<int>(cursor->y) : -1);
-    for(auto const &click : input.clicks) menu.button(click.down, click.button);
+    // One poll may deliver a whole click, or a drag across several controls.
+    // Draw intervening states so a quick press is visible and hit testing
+    // uses the new screen if a release changes menus.
+    auto const move_cursor{[&](apache::platform::cursor const position){
+      auto const cursor{window.logical_cursor(position)};
+      menu.move(cursor ? static_cast<int>(cursor->x) : -1, cursor ? static_cast<int>(cursor->y) : -1);
+    }};
+    auto const clicks{std::exchange(input.clicks, {})};
+    for(size_t i{0}; i < clicks.size(); ++i) {
+      auto const &click{clicks[i]};
+      move_cursor(click.position);
+      menu.button(click.down, click.button);
+      if(menu.quit_requested()) break;
+      if(i + 1 < clicks.size()) {
+        menu.render(frame);
+        if(click.down) window.present(frame);
+      }
+    }
     if(menu.quit_requested()) break;
-    input.clicks.clear();
+    if(clicks.empty() || input.position.x != clicks.back().position.x || input.position.y != clicks.back().position.y) move_cursor(input.position);
     for(auto const &key : input.keys) {
       if(!key.down) continue;
       if(in_flight_help && !key.character && (key.value == GLFW_KEY_F1 || key.value == GLFW_KEY_F2)) {

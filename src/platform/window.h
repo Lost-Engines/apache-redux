@@ -47,7 +47,7 @@ public:
   bool fullscreen_key(int key, int action, int modifiers);
   bool focused() const;
   configuration::resolution framebuffer_size() const;
-  std::optional<cursor> cursor_position() const;
+  std::optional<cursor> logical_cursor(cursor position) const;
   void title(std::string const &text);
   void present(render::framebuffer const &frame);
 };

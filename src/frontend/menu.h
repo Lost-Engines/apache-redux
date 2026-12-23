@@ -37,7 +37,6 @@ class menu {
   std::map<std::string, size_t, std::less<>> globals;
   std::vector<size_t> screens;
   std::vector<render::rectangle> clips;
-  int hovered{-1};
   int pressed{-1};
   int pointer_capture{-1};
   int moving_box{-1};
@@ -58,14 +57,16 @@ class menu {
     int hovered{-1};
   };
   std::optional<popup_state> active_popup;
-  int drag_y{0};
+  int drag_start{0};
   int drag_position{0};
   int scroll_direction{0};
   std::vector<std::pair<size_t, size_t>> scroll_links;
   void scroll_changed(size_t index);
   bool quitting{false};
   resources::indexed_image const &image(std::string const &name);
-  void draw_widget(render::framebuffer &target, widget const &object);
+  void draw_widget(render::framebuffer &target, widget const &object, bool held);
+  void cancel_press();
+  void release(int hovered);
   void activate(size_t index);
   int hit(int x, int y) const;
 

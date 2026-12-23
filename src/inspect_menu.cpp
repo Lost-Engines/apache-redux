@@ -10,9 +10,27 @@
 
 void inspect_menu(apache::resources::data_store const &data, std::istream &input, std::ostream &output) {
   apache::frontend::menu menu{data};
+  // Observe widget notifications without running the game action (e.g. Quit).
+  menu.activated = [&](apache::frontend::widget &object, int){
+    output << "activate " << object.name << '\n';
+    return true;
+  };
   apache::render::framebuffer frame{640, 480};
   std::string command;
   while(input >> command) {
+    if(command == "move") {
+      int x;
+      int y;
+      if(!(input >> x >> y)) throw std::runtime_error{"Expected menu coordinates"};
+      menu.move(x, y);
+      continue;
+    }
+    if(command == "press" || command == "release") {
+      unsigned int button;
+      if(!(input >> button)) throw std::runtime_error{"Expected a mouse button"};
+      menu.button(command == "press", button);
+      continue;
+    }
     std::string name;
     input >> std::quoted(name);
     if(command == "screen") {

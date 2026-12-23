@@ -444,8 +444,6 @@ bool mission_frontend::activate(widget &object, int const line) {
     flow = 1;
     invincible_quick = action == "notify_quick_start_invin_button_";
     interface.show("_world_screen");
-  } else if(action == "notify_training_no_crashes_" || action == "notify_training_infinite_weapons_") {
-    object.on = !object.on;
   } else if(action == "notify_training_button_") {
     flow = 2;
     zone = 4;

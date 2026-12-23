@@ -177,7 +177,7 @@ bool window::poll() {
   if(std::exchange(fullscreen_pending, false)) toggle_fullscreen();
   return !glfwWindowShouldClose(handle.get());
 }
-std::optional<cursor> window::cursor_position() const {
+std::optional<cursor> window::logical_cursor(cursor const position) const {
   int width{0};
   int height{0};
   int framebuffer_width{0};
@@ -185,12 +185,9 @@ std::optional<cursor> window::cursor_position() const {
   glfwGetWindowSize(handle.get(), &width, &height);
   glfwGetFramebufferSize(handle.get(), &framebuffer_width, &framebuffer_height);
   if(width <= 0 || height <= 0 || framebuffer_width <= 0 || framebuffer_height <= 0) return {};
-  double x{0};
-  double y{0};
-  glfwGetCursorPos(handle.get(), &x, &y);
   auto const area{viewport(framebuffer_width, framebuffer_height, logical_width, logical_height)};
-  x = (x * framebuffer_width / width - area.position.x) * logical_width / area.size.x;
-  y = (y * framebuffer_height / height - (framebuffer_height - area.position.y - area.size.y)) * logical_height / area.size.y;
+  double const x{(position.x * framebuffer_width / width - area.position.x) * logical_width / area.size.x};
+  double const y{(position.y * framebuffer_height / height - (framebuffer_height - area.position.y - area.size.y)) * logical_height / area.size.y};
   if(x < 0 || y < 0 || x >= logical_width || y >= logical_height) return {};
   return cursor{x, y};
 }

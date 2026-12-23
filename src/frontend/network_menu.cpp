@@ -115,6 +115,8 @@ void network_menu::connect() {
 void network_menu::open(bool const two, std::string name) {
   two_player = two;
   starting = editing_name = editing_host = false;
+  interface.named("_enter_name_button").on = false;
+  interface.named("_modem_phone_number_button").on = false;
   messages.fill({});
   channel = 0;
   own_name = std::string{settings.values.get("Network name").value_or(name)}.substr(0, 8);
@@ -171,12 +173,12 @@ bool network_menu::activate(widget &object) {
   auto const &action{object.action};
   auto &room{peers->room};
   if(action == "notify_enter_name_button_") {
-    editing_name = true;
-    entry = room.own_name;
-    object.on = true;
+    editing_name = object.on;
+    if(editing_name) entry = room.own_name;
   } else if(action == "notify_two_player_phone_number_entry_") {
-    editing_host = true;
-    entry = host;
+    editing_host = object.on;
+    if(editing_host) entry = host;
+    else object.text = host.empty() ? "Automatic discovery" : host;
   } else if(action == "notify_network_channel_") {
     channel = static_cast<unsigned int>(std::stoi(object.text) - 1);
     auto const values{room.two_player};
@@ -221,6 +223,7 @@ bool network_menu::activate(widget &object) {
     peers->send(multiplayer::preferences(peers->state.local, p));
     preferences();
   } else if(action == "notify_network_takeoff_button_" || action == "notify_two_player_start_mission_") {
+    object.on = false;
     if(!room.other_players) {
       if(two_player) message("You must have one other player");
       return true;
@@ -253,6 +256,7 @@ bool network_menu::key(unsigned int const c) {
       interface.named("_enter_name_button").on = false;
     } else {
       host = entry;
+      interface.named("_modem_phone_number_button").on = false;
       auto const values{peers->room.two_player};
       connect();
       peers->room.two_player = values;

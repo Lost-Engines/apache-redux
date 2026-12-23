@@ -164,7 +164,8 @@ Validation completed:
 
 - All 242 IFF images match the independently verified decoders: 57,344,504 pixels.
 - Four terrain grids match 262,144 additional interpolated-height queries and every scenery placement count.
-- Ten initialized menu frames match the original renderer exactly: 3,072,000 RGB pixels. These cover the main menu, highlighted buttons, Quickstart, exit, flight, warzones, preferences, top ten, pilot log and help.
+- Ten initialized menu frames match all 3,072,000 RGB pixels. These cover the main menu, the pressed Flight button, Quickstart, exit, flight, warzones, preferences, top ten, pilot log and help.
+- Mouse input through all 24 picture buttons, Speech and both flight models matches 196 indexed frames and 27 activation events from the original Windows executable. The 1995 DOS executable also agrees on capture, cancellation and activation for the 17 picture buttons outside Help and the three preference controls.
 - All 1,314 model records and 15,768 drawing cases match, including 899,317 ordered primitive/attachment events.
 - 22,744 transformation cases match all 204,696 original matrix coefficients exactly.
 - 14,386 raster cases match 44,193,792 original indexed pixels, covering all edge octants and the supported solid, mesh, texture, masking and lighting combinations.

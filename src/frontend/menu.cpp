@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace apache::frontend {
 menu::menu(resources::data_store const &data)
@@ -91,7 +92,12 @@ void menu::show(std::string_view const global) {
     if(object.parent == 0) object.flags &= ~1u;
   }
   widgets[index].flags |= 1;
-  hovered = pressed = pointer_capture = moving_box = resizing_widget = number_capture = -1;
+  cancel_press();
+  paint_order.clear();
+}
+void menu::cancel_press() {
+  if(number_capture >= 0) number_push(static_cast<size_t>(number_capture), false);
+  pressed = pointer_capture = moving_box = resizing_widget = number_capture = -1;
 }
 void menu::back() {
   if(dismiss_popup()) return;
@@ -109,10 +115,12 @@ void menu::back() {
     if(object.parent == 0) object.flags &= ~1u;
   }
   widgets[index].flags |= 1;
-  hovered = pressed = pointer_capture = moving_box = resizing_widget = number_capture = -1;
+  cancel_press();
+  paint_order.clear();
 }
 void menu::popup(std::vector<std::pair<std::string, int>> choices, std::function<void(int)> selected) {
   if(choices.empty()) return;
+  cancel_press();
   int width{0};
   for(auto const &choice : choices) width = std::max(width, font.width(choice.first) + 8);
   int const height{static_cast<int>(choices.size()) * 19 + 3};
@@ -127,6 +135,7 @@ bool menu::dismiss_popup() {
   return true;
 }
 void menu::toggle_quick(bool const visible) {
+  cancel_press();
   auto &object{widgets.at(globals.at("_quick_start_options"))};
   object.flags = (object.flags & ~1u) | static_cast<unsigned int>(visible);
 }
@@ -135,11 +144,13 @@ void menu::press_named(std::string_view const name) {
     if(object.type == 9 || object.type == 10) object.on = object.name == name;
   }
 }
-void menu::draw_widget(render::framebuffer &target, widget const &object) {
+void menu::draw_widget(render::framebuffer &target, widget const &object, bool const held) {
   auto const &r{object.area};
   bool const button{object.type == 3 || object.type == 9 || object.type == 10};
+  // A press is temporary. Keep the selection underneath it until release.
+  bool const on{object.on || held};
   bool const clear{(object.flags & 0x4000) != 0};
-  if(object.type == 16 || (button && !object.picture.empty() && object.on)) {
+  if(object.type == 16 || (button && !object.picture.empty() && on)) {
     if(!object.picture.empty()) {
       auto const &picture{image(object.picture)};
       target.blit(picture, r.left, r.top);
@@ -188,8 +199,8 @@ void menu::draw_widget(render::framebuffer &target, widget const &object) {
   }
   if(button) {
     if(object.picture.empty()) {
-      if(!clear) target.fill(r, object.type == 9 ? (object.on ? 247 : 249) : object.colour);
-      if(!(object.flags & 0x400000)) target.surround(r, object.on);
+      if(!clear) target.fill(r, object.type == 9 ? (on ? 247 : 249) : object.colour);
+      if(!(object.flags & 0x400000)) target.surround(r, on);
     }
     if(!object.text.empty()) {
       int const x{(r.left + r.right) / 2 - font.width(object.text) / 2};
@@ -235,7 +246,7 @@ void menu::draw_widget(render::framebuffer &target, widget const &object) {
       bottom = r.bottom - 2;
       if(top + 12 > bottom) top = r.bottom - 14;
     }
-    target.surround({r.left + 2, top, r.right - 2, bottom}, object.on);
+    target.surround({r.left + 2, top, r.right - 2, bottom}, object.on || (held && !scroll_direction));
   }
   if(object.type == 14) {
     if(!clear) target.fill(r, 249);
@@ -253,10 +264,10 @@ void menu::draw_widget(render::framebuffer &target, widget const &object) {
       target.point(x, (r.top + r.bottom) / 2, 251);
       target.point(x, (r.top + r.bottom) / 2 + 1, 251);
     }
-    target.surround({left, r.top + 2, right, r.bottom - 2}, object.on);
+    target.surround({left, r.top + 2, right, r.bottom - 2}, object.on || (held && !scroll_direction));
   }
   if(object.type == 4 || object.type == 11) {
-    std::string const name{object.type == 4 ? (object.on ? "UIDATA/CLOSEON.BM" : "UIDATA/CLOSEOFF.BM") : (object.on ? "UIDATA/RESIZING.BM" : "UIDATA/RESIZE.BM")};
+    std::string const name{object.type == 4 ? (on ? "UIDATA/CLOSEON.BM" : "UIDATA/CLOSEOFF.BM") : (on ? "UIDATA/RESIZING.BM" : "UIDATA/RESIZE.BM")};
     auto found{sprites.find(name)};
     if(found == sprites.end()) {
       auto raw{data.read(name)};
@@ -317,7 +328,8 @@ void menu::render(render::framebuffer &target) {
     clips[i] = render::intersect(parent_clip, object.area);
     if(clips[i].left > clips[i].right || clips[i].top > clips[i].bottom) continue;
     target.clip = clips[i];
-    draw_widget(target, object);
+    bool const held{static_cast<int>(i) == resizing_widget || static_cast<int>(i) == pressed};
+    draw_widget(target, object, held);
     if(paint) paint(target, object);
   }
   if(finish) finish(target);
@@ -380,23 +392,53 @@ void menu::move(int const x, int const y) {
     bounds(index, {left, top, left + box.area.right - box.area.left, top + box.area.bottom - box.area.top});
     return;
   }
-  hovered = hit(x, y);
-  int const recipient{pointer_capture >= 0 ? pointer_capture : hovered};
-  if(recipient >= 0 && pointer && pointer(widgets[static_cast<size_t>(recipient)], pointer_action::move, x, y)) return;
-  if(pressed >= 0 && widgets[static_cast<size_t>(pressed)].type == 14 && scroll_direction == 0) {
-    auto &bar{widgets[static_cast<size_t>(pressed)]};
-    bar.range[2] = std::clamp(drag_position + x - drag_y, bar.range[0], bar.range[1]);
-    if(activated) activated(bar, bar.range[2]);
+  if(pressed < 0) {
+    int const recipient{pointer_capture >= 0 ? pointer_capture : hit(x, y)};
+    if(recipient >= 0 && pointer) pointer(widgets[static_cast<size_t>(recipient)], pointer_action::move, x, y);
+    return;
   }
-  if(pressed >= 0 && widgets[static_cast<size_t>(pressed)].type == 13 && scroll_direction == 0) {
-    auto &bar{widgets[static_cast<size_t>(pressed)]};
-    bar.range[2] = std::clamp(drag_position + (y - drag_y) * (bar.range[1] - bar.range[0] + 1) / std::max(1, bar.area.bottom - bar.area.top - 4), bar.range[0], bar.range[1]);
-    scroll_changed(static_cast<size_t>(pressed));
+  auto const index{static_cast<size_t>(pressed)};
+  auto &object{widgets[index]};
+  if(object.action == "notify_log_entries_" && hit(x, y) == pressed) {
+    int const row{(y - object.area.top) / static_cast<int>(object.font_height + 1)};
+    if(row != drag_start) {
+      drag_start = row;
+      activate(index);
+    }
+  } else if(object.type == 14 && !scroll_direction) {
+    int const position{std::clamp(drag_position + x - drag_start, object.range[0], object.range[1])};
+    if(object.range[2] != position) {
+      object.range[2] = position;
+      if(activated) activated(object, position);
+    }
+  } else if(object.type == 13 && !scroll_direction) {
+    object.range[2] = std::clamp(drag_position + (y - drag_start) * (object.range[1] - object.range[0] + 1) / std::max(1, object.area.bottom - object.area.top - 4), object.range[0], object.range[1]);
+    scroll_changed(index);
   }
-  hovered = hit(x, y);
-  for(size_t i{0}; i != widgets.size(); ++i) {
-    if(widgets[i].type == 9 && !widgets[i].picture.empty()) widgets[i].on = static_cast<int>(i) == hovered;
+}
+void menu::release(int const hovered) {
+  auto const index{static_cast<size_t>(std::exchange(pressed, -1))};
+  auto &object{widgets[index]};
+  bool const inside{static_cast<int>(index) == hovered};
+  if(object.type == 13 || object.type == 14) {
+    if(scroll_direction) {
+      if(!inside) return;
+      object.range[2] = std::clamp(object.range[2] + scroll_direction * object.range[3], object.range[0], object.range[1]);
+    }
+    scroll_changed(index);
+    if(object.type == 14 && activated) activated(object, object.range[2]);
+    return;
   }
+  if(!inside || object.type == 12) return;
+  // notify_button_ toggles the previous state. do_radio_button_push_ only
+  // deselects radio buttons belonging to the same parent.
+  if(object.type == 3) object.on = !object.on;
+  if(object.type == 10) {
+    for(auto &sibling : widgets) {
+      if(sibling.parent == object.parent && sibling.type == 10) sibling.on = &sibling == &object;
+    }
+  }
+  activate(index);
 }
 void menu::button(bool const down, unsigned int const button) {
   if(button > 1) return;
@@ -421,10 +463,29 @@ void menu::button(bool const down, unsigned int const button) {
     }
     return;
   }
-  if(hovered >= 0 && widgets[static_cast<size_t>(hovered)].type == 15 && widgets[static_cast<size_t>(hovered)].number) {
-    if(!down) return;
-    auto const index{static_cast<size_t>(hovered)};
-    auto &object{widgets[index]};
+  if(resizing_widget >= 0 || moving_box >= 0) {
+    if(!down && !button) resizing_widget = moving_box = -1;
+    return;
+  }
+  int const hovered{hit(cursor_x, cursor_y)};
+  if(pressed >= 0) {
+    if(!down && !button) release(hovered);
+    return;
+  }
+  int const recipient{pointer_capture >= 0 ? pointer_capture : hovered};
+  if(recipient < 0) return;
+  auto &object{widgets[static_cast<size_t>(recipient)]};
+  if(pointer) {
+    auto const action{button ? (down ? pointer_action::right_down : pointer_action::right_up) : (down ? pointer_action::left_down : pointer_action::left_up)};
+    bool const handled{pointer(object, action, cursor_x, cursor_y)};
+    if(handled || pointer_capture >= 0) {
+      if(!button) pointer_capture = down ? recipient : -1;
+      return;
+    }
+  }
+  if(!down) return;
+  if(object.type == 15 && object.number) {
+    auto const index{static_cast<size_t>(recipient)};
     if(button) {
       number_push(index, false);
       number_click = 3;
@@ -440,7 +501,7 @@ void menu::button(bool const down, unsigned int const button) {
         }
       });
     } else {
-      number_capture = hovered;
+      number_capture = recipient;
       number_repeat = static_cast<int64_t>(number_clock) + 100;
       number_moved = false;
       if(!object.on) {
@@ -458,81 +519,45 @@ void menu::button(bool const down, unsigned int const button) {
     }
     return;
   }
-  if(resizing_widget >= 0) {
-    if(!down && !button) {
-      widgets[static_cast<size_t>(resizing_widget)].on = false;
-      resizing_widget = -1;
-    }
-    return;
-  }
-  if(moving_box >= 0) {
-    if(!down && !button) moving_box = -1;
-    return;
-  }
-  int const recipient{pointer_capture >= 0 ? pointer_capture : hovered};
-  if(recipient >= 0 && pointer && pointer(widgets[static_cast<size_t>(recipient)], button ? (down ? pointer_action::right_down : pointer_action::right_up) : (down ? pointer_action::left_down : pointer_action::left_up), cursor_x, cursor_y)) {
-    if(!button) pointer_capture = down ? recipient : -1;
-    return;
-  }
   if(button) return;
-  if(down) {
-    pressed = hovered;
-    if(pressed >= 0) {
-      auto const &box{widgets[static_cast<size_t>(pressed)]};
-      if(box.type == 2 && (box.flags & 8)) {
-        moving_box = pressed;
-        moving_x = cursor_x - box.area.left;
-        moving_y = cursor_y - box.area.top;
-        if(!box.globals.empty()) raise(box.globals.front());
-        pressed = -1;
-        return;
-      }
-      if(box.type == 11 && box.parent >= 0) {
-        resizing_widget = pressed;
-        resize_dx = box.area.right - cursor_x;
-        resize_dy = box.area.bottom - cursor_y;
-        widgets[static_cast<size_t>(pressed)].on = true;
-        auto const &parent{widgets[static_cast<size_t>(box.parent)]};
-        if(!parent.globals.empty()) raise(parent.globals.front());
-        pressed = -1;
-        return;
-      }
-      if(box.type == 4 || box.type == 11) widgets[static_cast<size_t>(pressed)].on = true;
+  if(object.type == 2 && (object.flags & 8)) {
+    moving_box = recipient;
+    moving_x = cursor_x - object.area.left;
+    moving_y = cursor_y - object.area.top;
+    if(!object.globals.empty()) raise(object.globals.front());
+  } else if(object.type == 11 && object.parent >= 0) {
+    resizing_widget = recipient;
+    resize_dx = object.area.right - cursor_x;
+    resize_dy = object.area.bottom - cursor_y;
+    auto const &parent{widgets[static_cast<size_t>(object.parent)]};
+    if(!parent.globals.empty()) raise(parent.globals.front());
+  } else if(object.type == 12) {
+    // Text lists receive mouse-down directly, unlike push buttons.
+    if(object.action == "notify_log_entries_") {
+      pressed = recipient;
+      drag_start = (cursor_y - object.area.top) / static_cast<int>(object.font_height + 1);
     }
-    if(pressed >= 0 && widgets[static_cast<size_t>(pressed)].type == 9) widgets[static_cast<size_t>(pressed)].on = true;
-    if(pressed >= 0 && (widgets[static_cast<size_t>(pressed)].type == 13 || widgets[static_cast<size_t>(pressed)].type == 14)) {
-      auto &bar{widgets[static_cast<size_t>(pressed)]};
-      auto const &r{bar.area};
-      bool const horizontal{bar.type == 14};
-      int const start{horizontal ? r.left : r.top};
-      int const end{horizontal ? r.right : r.bottom};
-      int const cursor{horizontal ? cursor_x : cursor_y};
-      int const length{end - start - 4};
-      int const denominator{std::max(1, bar.range[1] - bar.range[0] + 1)};
-      int top{start + 2 + (bar.range[2] - bar.range[0]) * length / denominator};
-      int bottom{top + std::max(12, bar.range[3] * length / denominator)};
-      if(bottom > end - 2) {
-        bottom = end - 2;
-        if(top + 12 > bottom) top = end - 14;
-      }
-      scroll_direction = cursor < top ? -1 : cursor > bottom ? 1 : 0;
-      drag_y = cursor;
-      drag_position = bar.range[2];
-      bar.on = scroll_direction == 0;
+    activate(static_cast<size_t>(recipient));
+  } else if(object.type == 3 || object.type == 4 || object.type == 9 || object.type == 10) {
+    pressed = recipient;
+  } else if(object.type == 13 || object.type == 14) {
+    pressed = recipient;
+    auto const &r{object.area};
+    bool const horizontal{object.type == 14};
+    int const start{horizontal ? r.left : r.top};
+    int const end{horizontal ? r.right : r.bottom};
+    int const cursor{horizontal ? cursor_x : cursor_y};
+    int const length{end - start - 4};
+    int const denominator{std::max(1, object.range[1] - object.range[0] + 1)};
+    int top{start + 2 + (object.range[2] - object.range[0]) * length / denominator};
+    int bottom{top + std::max(12, object.range[3] * length / denominator)};
+    if(bottom > end - 2) {
+      bottom = end - 2;
+      if(top + 12 > bottom) top = end - 14;
     }
-  } else {
-    if(pressed >= 0 && (widgets[static_cast<size_t>(pressed)].type == 13 || widgets[static_cast<size_t>(pressed)].type == 14)) {
-      auto &bar{widgets[static_cast<size_t>(pressed)]};
-      if(pressed == hovered && scroll_direction) bar.range[2] = std::clamp(bar.range[2] + scroll_direction * bar.range[3], bar.range[0], bar.range[1]);
-      bar.on = false;
-      scroll_changed(static_cast<size_t>(pressed));
-      if(bar.type == 14 && activated) activated(bar, bar.range[2]);
-    } else if(pressed >= 0) {
-      auto &object{widgets[static_cast<size_t>(pressed)]};
-      if((object.type == 9 && object.picture.empty()) || object.type == 4 || object.type == 11) object.on = false;
-      if(pressed == hovered) activate(static_cast<size_t>(pressed));
-    }
-    pressed = -1;
+    scroll_direction = cursor < top ? -1 : cursor > bottom ? 1 : 0;
+    drag_start = cursor;
+    drag_position = object.range[2];
   }
 }
 void menu::number_push(size_t const index, bool const on) {
