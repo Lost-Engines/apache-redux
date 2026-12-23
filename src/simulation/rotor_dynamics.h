@@ -1,7 +1,13 @@
 #pragma once
+#include <optional>
 #include "flight_systems.h"
 
 namespace apache::simulation {
+struct flight_deck {
+  double height; // Feet above sea level
+  double speed;  // Feet per second
+};
+
 struct rotor_dynamics {
   powerplant power;
   flight_controls controls;
@@ -64,6 +70,6 @@ struct rotor_dynamics {
   bool wind_gust{false};
   bool max_speed_message{false};
   void update_rates(double dt, double ground, bool on_carrier, bool landed, bool absolute_throttle, unsigned int input_type, int32_t throttle, flight_events &events);
-  void update_aerodynamics(double dt, int32_t delta_time, double ground, bool on_carrier, unsigned int random_sample, flight_events &events);
+  void update_aerodynamics(double dt, int32_t delta_time, double ground, bool on_carrier, unsigned int random_sample, flight_events &events, std::optional<flight_deck> deck = {});
 };
 } // namespace apache::simulation

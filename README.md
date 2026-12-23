@@ -48,6 +48,7 @@ That location is remembered for subsequent launches. The reference is the Januar
 
 - A-10s and F-15s lower their landing gear on approach and keep it down while taxiing or parked, then retract it after takeoff.
 - Aircraft on the ground no longer release chaff or flares.
+- Taking off from a carrier no longer triggers a false landing or a crash. The realistic flight model keeps ground effect over the deck and judges landings by your speed relative to the ship.
 
 ## Playing
 

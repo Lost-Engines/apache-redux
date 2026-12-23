@@ -31,7 +31,7 @@ void realistic_flight::initialise(flight_start const &start, math::trigonometry 
   auto &power{d.power};
   d.x = start.position[0] / 256;
   d.y = start.position[1] / 256;
-  d.z = start.position[2] / 256;
+  d.z = (start.on_carrier ? start.ground_height : start.position[2]) / 256;
   power.fuel = start.fuel;
   power.weight = start.dry_weight + start.fuel;
   power.faults = start.faults;
@@ -95,7 +95,7 @@ flight_step_result realistic_flight::advance(double const dt, int32_t const delt
   auto const relative_height{[&]{return environment.height(integer(d.x * 256), integer(d.y * 256));}};
   d.controls.update(input.controls, on_carrier);
   d.update_rates(dt, relative_height() / 256, on_carrier, landed, input.absolute_throttle, input.type, input.controls[0], events);
-  d.update_aerodynamics(dt, delta_time, relative_height() / 256, on_carrier, random_sample, events);
+  d.update_aerodynamics(dt, delta_time, relative_height() / 256, on_carrier, random_sample, events, environment.deck_below);
   for(auto const event : events) {
     if(event == flight_event::hard_impact) {
       request_death(3);

@@ -30,6 +30,7 @@ class mission_flight {
   void land_on_carrier(size_t owner, render::model_instance const &object);
   math::pose place(math::pose const &position);
   void leave_carrier();
+  std::optional<flight_deck> deck_below() const;
   void synchronize();
 public:
   std::function<void()> died;

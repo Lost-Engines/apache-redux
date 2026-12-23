@@ -20,7 +20,11 @@ mission_flight::mission_flight(resources::mission_definition const &definition, 
   unit.object.status = status & ~0x10u;
   if(on_carrier()) prepare_carrier(settings.game_mode);
   unit.network = 0;
-  auto const height{[this](int32_t x, int32_t y){return on_carrier() ? math::add(deck(), 2304) : terrain.elevation(x, y);}};
+  auto const height{[this](int32_t x, int32_t y){
+    if(!on_carrier()) return terrain.elevation(x, y);
+    // Realistic dynamics track the contact point, nine feet below the pilot.
+    return arcade_mode ? math::add(deck(), 2304) : deck();
+  }};
   realistic_world.height = arcade_world.height = height;
   realistic_world.surface = arcade_world.surface = surface;
   realistic_world.place = arcade_world.place = [this](auto const &position){return place(position);};
@@ -76,6 +80,22 @@ int32_t mission_flight::deck() const {
   if(!unit.carrier) return 0;
   auto const &ship{actors.units[actors.carriers.at(*unit.carrier).actor]};
   return math::add(ship.object.world.position[2], models.at(ship.object.id)->bounds[5]);
+}
+std::optional<flight_deck> mission_flight::deck_below() const {
+  if(on_carrier()) return {};
+  // A reservation survives departure. Look for a live ship under the aircraft
+  // using its current rotated bounds, regardless of the reserved station.
+  auto point{readings().position.position};
+  for(auto const &carrier : actors.carriers) {
+    auto const &ship{actors.units[carrier.actor]};
+    if(ship.destroyed) continue;
+    point[2] = math::add(ship.object.world.position[2], models.at(ship.object.id)->bounds[5]);
+    double const height{point[2] / 256.0};
+    if(realistic.dynamics.z >= height && rotated_box_contains(ship.object, point, models)) {
+      return flight_deck{height, static_cast<double>(ship.speed / 256)};
+    }
+  }
+  return {};
 }
 void mission_flight::swap_slots(size_t const other) {
   auto &a{actors.units[player]};
@@ -149,6 +169,7 @@ void mission_flight::synchronize() {
 }
 flight_step_result mission_flight::advance(double const dt, int32_t const delta, flight_input const &input, unsigned int const random_sample) {
   realistic_world.carrier_deck = deck();
+  if(!arcade_mode) realistic_world.deck_below = deck_below();
   auto result{arcade_mode ? arcade.advance(dt, input, arcade_world, trig) : realistic.advance(dt, delta, input, realistic_world, trig, random_sample)};
   synchronize();
   return result;
@@ -320,7 +341,7 @@ void mission_flight::land_on_carrier(size_t const owner, render::model_instance 
   }
   carrier_relative.position = local;
   carrier_relative.rotation = trig.transformation(trig.angles(unit.object.world.rotation)[0] - trig.angles(contact_pose.rotation)[0], 0, 0);
-  carrier_relative.position[2] = math::add(contact_pose.position[2], models.at(contact_model)->bounds[5]);
+  carrier_relative.position[2] = models.at(contact_model)->bounds[5];
   unit.conditions |= 0x400;
   realistic.on_carrier = arcade.on_carrier = true;
 }
@@ -354,14 +375,20 @@ std::optional<landing_result> mission_flight::collide(math::vector3 const &previ
     display.angles[1] = display.angles[2] = 0;
     auto const matrix{flight_attitude(static_cast<double>(std::bit_cast<int32_t>(display.angles[0])) * 6.28318530718 * 2.328306437080797e-10, 0, 0)};
     for(size_t i{0}; i != 9; ++i) display.position.rotation[i] = static_cast<int32_t>(matrix[i] * 2147483647.0);
-    auto const forward{arcade_mode ? arcade.forward_velocity : realistic.dynamics.u};
+    // Arcade uses world units. Realistic inherits the ship's whole ft/s on release.
+    auto const relative_speed{arcade_mode ? (arcade.forward_velocity - speed) / 256.0 : realistic.dynamics.u - speed / 256};
     auto const vertical{arcade_mode ? arcade.delta_vertical_velocity * 72 : realistic.dynamics.zdot};
-    auto const result{evaluate_landing((forward - speed) * 0.00390625, vertical, surface(display.position.position[0], display.position.position[1]), true, death())};
-    if(result.landed) {
+    auto const result{evaluate_landing(relative_speed, vertical, surface(display.position.position[0], display.position.position[1]), true, death())};
+    if(result.landed) (arcade_mode ? arcade.landed : realistic.landed) = true;
+    if(result.landed && !result.death) {
+      // The next update can lift off before place() has followed the ship.
+      // Keep the contact point and the pilot's world position in sync now.
+      auto const height{deck()};
+      display.position.position[2] = math::add(height, 2304);
       if(arcade_mode) {
-        arcade.landed = true;
+        arcade.z = height;
       } else {
-        realistic.landed = true;
+        realistic.dynamics.z = height / 256.0;
       }
     }
     if(result.death) request_death(result.death);

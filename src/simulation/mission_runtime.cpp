@@ -279,7 +279,10 @@ void mission_runtime::advance(int32_t const now, int32_t const delta, flight_inp
             damage->destroy(id);
           } else if(events.collision) events.collision(id);
         })};
-        if(landing && events.landing) events.landing(*landing);
+        if(landing) {
+          combat.player_position = pilot->readings().position.position;
+          if(events.landing) events.landing(*landing);
+        }
       }
     }
   }

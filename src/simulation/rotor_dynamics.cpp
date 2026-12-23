@@ -100,7 +100,7 @@ void rotor_dynamics::update_rates(double const dt, double const ground, bool con
   roll_decay = (roll_decay_ss - roll_decay) * dt * roll_b + roll_decay;
   phi -= roll_decay * roll_c * dt;
 }
-void rotor_dynamics::update_aerodynamics(double const dt, int32_t const delta_time, double const ground, bool const on_carrier, unsigned int const random_sample, flight_events &events) {
+void rotor_dynamics::update_aerodynamics(double const dt, int32_t const delta_time, double const ground, bool const on_carrier, unsigned int const random_sample, flight_events &events, std::optional<flight_deck> const deck) {
   double const Jq{controls.values[2]};
   double const torque{power.rotor_torque};
   double const weight{power.weight};
@@ -111,7 +111,11 @@ void rotor_dynamics::update_aerodynamics(double const dt, int32_t const delta_ti
   cos_phi = std::cos(phi);
   sin_phi = std::sin(phi);
   rho = z > 10000 ? 0.942 - z * 0.00002036 : 1 - z * 0.0000261;
-  kge = z - 48 <= ground ? std::min(1.0, u * 0.00244 + ((z - ground) * 0.122) * 0.020833333333333332 + 0.878) : 1;
+  // The deck supports ground effect even when the aircraft is detached.
+  // Keep terrain contact separate so the ship still gets to grade the landing.
+  double const clearance{z - (deck ? deck->height : ground)};
+  double const speed{on_carrier ? 0.0 : deck ? std::abs(u - deck->speed) : u};
+  kge = clearance <= 48 ? std::min(1.0, speed * 0.00244 + (clearance * 0.122) * 0.020833333333333332 + 0.878) : 1;
   kdu = u < 0 ? 0.25 - u * 0.01 : zdot < 0 && theta > 0 && theta < half_pi ? sin_theta * 2 + 0.06934 : 0.06934;
   double const squared_speed{u * u + v * v};
   if(u > 102) {
